@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+mod canonical;
 mod time;
 
+pub use canonical::{encode as canonical_json, FloatNotAllowed};
 pub use time::UtcTime;
