@@ -9,3 +9,7 @@
 //! through a fetcher and the current time from a secure source.
 
 #![forbid(unsafe_code)]
+
+mod time;
+
+pub use time::UtcTime;
