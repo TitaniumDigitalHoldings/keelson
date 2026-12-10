@@ -1,0 +1,11 @@
+[package]
+name = "uptane-core"
+version = "0.1.0"
+description = "Uptane 2.1.0 full verification of Director and Image repository metadata"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
