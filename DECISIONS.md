@@ -1,0 +1,126 @@
+# DECISIONS
+
+Every design choice in this repository, with the tradeoff and why we took it. Newest decisions are added at the end. If code and this file disagree, the code is wrong until this file is updated.
+
+## D1. What this project is, and what it is not
+
+**Decision.** This is the automotive update-security layer: an Uptane client that decides whether an update may be installed at all. It is meant to sit in front of an A/B updater, not to replace one.
+
+**Why.** QNX already promotes Northern.tech's Mender for A/B updates with automatic rollback (QNX blog posts of 2026-08-14 and 2026-11-24). Mender answers "how do I swap images safely". Uptane answers a different question: "how does the car know this image is the one the carmaker meant for this exact ECU, even if the update server or one signing key has been stolen". The two are complementary. We do not claim QNX lacks secure updates.
+
+**Tradeoff.** Our own A/B and rollback layer on QNX (boot images, SLM, secpol) still has to exist for the demo, but it is presented as the reference integration point, not as the product.
+
+## D2. TUF approach: write the TUF checks ourselves
+
+The brief asked us to choose between the `tuf` crate (rust-tuf), the `tough` crate, or writing the TUF checks directly. We read each crate's current `Cargo.toml` and crates.io record on 2026-12-10.
+
+| Option | Facts checked 2026-12-10 | Fit for this project |
+|---|---|---|
+| `tuf` (rust-tuf) | Latest on crates.io is `0.3.0-beta14` (2025-10-20); the develop branch is `0.3.0-beta15`, edition 2024, `rust-version = 1.88.0`. Depends on `ring 0.17`, `chrono`, `futures-io`, `futures-util`, `http`, `url`, `tempfile`. Apache-2.0 or MIT. | Beta for years. `ring` is on the brief's avoid list for the first QNX build, and the develop branch needs Rust 1.88, newer than the 1.85.1 QNX ships. It models one TUF repository; Uptane's Director rules (no delegations, ECU and hardware ID checks, two-repository agreement) would still be ours to write. |
+| `tough` (AWS) | `0.24.1` (2026-12-08). `aws-lc-rs`, `rustls` and `tokio` are required dependencies; `reqwest` behind a feature. Async API. MIT or Apache-2.0. | Mature and well used (Bottlerocket), but `aws-lc` and `tokio` are both on the brief's avoid list, and `aws-lc` needs a C and assembly build for the QNX target. Also a single-repository client. |
+| Direct checks | Our own code over `serde_json`, `ed25519-dalek` and `sha2`. | Short dependency chain with no C code, no async runtime and no randomness; builds with Rust 1.85; the checks map one to one onto Uptane 2.1.0 section 5.4.4, which is what judges and reviewers will compare against. |
+
+**Decision.** Write the TUF and Uptane checks directly, on vetted crates for the cryptography only.
+
+**Tradeoff.** We own security-critical code that a library would otherwise own. We pay for that with: one test per check, negative tests for every attack class, fuzzing of the parsers (phase 2), interop tests against metadata produced by aktualizr's `uptane-generator` (phase 2), and an independent review and red team before submission (BRIEF section 5).
+
+## D3. Cryptography: Ed25519 and SHA-256 / SHA-512 only
+
+**Decision.** Signatures are Ed25519, verified with `ed25519-dalek` in strict mode. Hashes are SHA-256 and SHA-512 from `sha2`. Any other key type, signature scheme or hash algorithm is rejected (RULEBOOK S5).
+
+**Why.** Both crates are pure Rust, widely used, permissively licensed, and their current releases build with Rust 1.85 (`ed25519-dalek 3.0.0`: rust-version 1.85; `sha2 0.11.0`: rust-version 1.85). Strict verification rejects the weak-key and malleable-signature edge cases that plain Ed25519 verification lets through.
+
+**Tradeoff.** No RSA. aktualizr can sign with RSA-PSS; our interop tests will generate Ed25519 repositories. A carmaker that signs with RSA would need that scheme added.
+
+## D4. Canonical JSON: our own encoder, byte exact
+
+**Decision.** Signatures are checked over the OLPC canonical JSON form of the `signed` object (the form TUF and aktualizr sign), produced by a small encoder in this crate.
+
+**Why not `olpc-cjson`.** We read its source (version 0.1.4): it converts every string to Unicode NFC while encoding. Two different strings can then produce the same signed bytes, so the value we act on could differ from the value that was signed. Our encoder is byte exact: it writes strings as they are, escapes only `"` and `\`, sorts object keys, and refuses floating point numbers. A signer that normalized differently simply fails verification, which fails closed.
+
+**Tradeoff.** About sixty lines of our own code with their own tests, instead of a dependency.
+
+## D5. Metadata parsing without derive macros
+
+**Decision.** Metadata is parsed into `serde_json::Value` and then read field by field by hand-written code that checks every type and range.
+
+**Why.** Exact control over what is accepted (for example, versions must be whole numbers of at least 1, no floats, no missing fields), precise error messages for the demo's refusal reasons, and no proc-macro crates in the build. Fewer build dependencies means a shorter chain to port and audit on QNX.
+
+**Tradeoff.** More code than `#[derive(Deserialize)]`. Each field check is covered by a test.
+
+## D6. The core does no I/O, reads no clock, and needs no randomness
+
+**Decision.** `uptane-core` gets metadata through a `Fetcher` trait the caller implements, and gets the current time as an argument. It never opens a file or socket, never reads the system clock, and never needs random numbers (verification is deterministic).
+
+**Why.** Uptane section 5.4 requires a secure source of time; where that time comes from is the platform's job, not the parser's. Keeping I/O out of the core makes every test deterministic, makes the same crate run unchanged on the host and on QNX, and means the core never touches the `getrandom` problem in D10.
+
+**Tradeoff.** The caller has to supply the transport and the time source. On QNX that is the job of the updater daemon (phase 2).
+
+## D7. Signature thresholds count distinct keys; key IDs are not recomputed
+
+**Decision.** A role's threshold is met only by valid signatures from distinct public keys listed for that role. We do not recompute key IDs from key material.
+
+**Why.** Counting signature entries or key IDs lets one key be counted twice (a known class of TUF client bug). Recomputing key IDs would break interop: we read aktualizr's source (`crypto.cc`, `PublicKey::KeyId`) and it hashes the key string, not the key object as the TUF spec does. Counting distinct key bytes is correct under both schemes.
+
+## D8. Accepting aktualizr's metadata format
+
+**Decision.** Besides the TUF spec's hex signatures and lowercase `ed25519` key type, we accept what aktualizr writes, which we confirmed in its source (`src/libaktualizr/crypto/crypto.cc`, `src/libaktualizr/uptane/tuf.cc`, master branch, read 2026-12-10): base64 signatures, key type `ED25519` (compared case-insensitively), and custom target fields `ecuIdentifiers` (ECU serial to `hardwareId`) on the Director and `hardwareIds` on the Image repository. A 64-byte Ed25519 signature is 128 characters in hex and 88 in base64, so the two encodings cannot be confused.
+
+**Release counter.** Uptane says both repositories SHOULD carry a release counter; aktualizr does not. We read `releaseCounter` when present and treat a missing one as 0, so the counter can never go down silently.
+
+**Vehicle identifier.** Uptane 5.2.3.1 requires Director Targets metadata that lists no images to carry a vehicle identifier, so it cannot be replayed to another car. We read it from a top-level `custom.vehicleIdentifier` field in the Director's Targets metadata. This name is ours; the standard does not fix one.
+
+**Delegation paths.** Delegation path patterns support `*` (any run of characters except `/`) and `?` (one character except `/`), as the TUF spec describes. aktualizr matches with `fnmatch` without the path flag, where `*` also crosses `/`. Where they differ, our rule is stricter, so a mismatch fails closed (the image is not found) rather than approving something.
+
+**Not supported, rejected on sight:** multi-role delegations (Uptane 5.4.4.8), hashed-bin delegations (`path_hash_prefixes`), encrypted images. Each would be added with its own tests if a demo scenario needs it.
+
+## D9. Step 4 and step 8 of full verification reuse stored metadata instead of stopping
+
+**Decision.** When the new Timestamp shows the Snapshot has not changed, we reuse the stored Snapshot and Targets (re-checking that they have not expired) and continue to the "is anything not yet installed" check, instead of stopping outright.
+
+**Why.** The standard's early stop is an optimization. Stopping would mean an image that was approved but failed to install (power loss, say) is never retried until the Director publishes new metadata. Reusing stored metadata performs every check the standard asks for, plus an expiry re-check, so it is never weaker.
+
+**Also.** One update cycle works on a copy of the trusted metadata and saves it only if the whole cycle succeeds. A cycle that fails half way leaves the last fully verified state untouched.
+
+## D10. Randomness on QNX: no `getrandom` in the core
+
+**Decision.** The verification core needs no randomness (D6). Keys for the demo repositories are generated on the host. The one place the vehicle needs secret material, the ECU key that signs version reports, is provisioned from the host or, if generated on the vehicle, read from `/dev/urandom` directly.
+
+**Why.** The `getrandom` crate's QNX 8 support was merged upstream on 2026-11-26 but, per the qnx-ports maintainer on 2026-12-09, was not yet released. Crypto crates that pull in `getrandom` with default features may not build for QNX until it is. We build `ed25519-dalek` without its `rand_core` feature, so `getrandom` is not in our dependency tree (checked with `cargo tree` when the crate is added).
+
+**If that changes.** Follow the qnx-ports pattern: a named `[patch.crates-io]` entry pointing at the upstream commit, recorded here with the upstream PR number.
+
+## D11. Toolchain: Rust 1.85, locked, MSRV-aware resolution
+
+**Decision.** `rust-version = "1.85"`, Cargo resolver 3 (which picks dependency versions that build on that Rust), `Cargo.lock` committed, every build and test with `--locked`. Tests run on the newest stable and on 1.85.1.
+
+**Why.** QNX SDP 8.0.3 ships rustc 1.85.1 for `x86_64-pc-nto-qnx800` and `aarch64-unknown-nto-qnx800`; judges should be able to rebuild with what QNX ships. qnx-ports also merged a QNX-hosted Rust 1.99.1 package on 2026-12-03; staying at 1.85 keeps both options open. Some current crate releases already need newer Rust (for example `sha2 0.11.1` and later need 1.88), so without MSRV-aware resolution the build would silently drift past what QNX ships.
+
+**Tradeoff.** We may be held on an older patch release of a dependency. `cargo audit` on every change tells us if that ever matters.
+
+## D12. QNX toolchain traps, recorded before we hit them
+
+From BRIEF section 2 and the judges dossier:
+
+1. Upstream Rust renamed the QNX targets in July 2026 (`x86_64-pc-qnx` style names). QNX's shipped toolchain uses `x86_64-pc-nto-qnx800` and `aarch64-unknown-nto-qnx800`. Use the QNX names with the QNX toolchain.
+2. Pin `libc` to 0.2.186 for the QNX build (BRIEF).
+3. Commit `Cargo.lock`; fetch with `--locked` (and offline on the build host where possible).
+4. Avoid `tokio`, `reqwest`, `aws-lc` and `ring` for the first QNX build.
+5. `getrandom` QNX 8 support is unreleased (D10).
+6. Patches for QNX go in `[patch.crates-io]` with the upstream PR they are waiting on, the way qnx-ports carries `target-lexicon` and `getrandom`.
+7. `sha2` and `curve25519-dalek` use the `cpufeatures` crate for CPU feature detection; check that it builds for `aarch64-unknown-nto-qnx800` before relying on aarch64 (phase 2).
+8. Build both x86_64 and aarch64 where possible (an open-source judge asks for both); aarch64 runs in aarch64 QEMU, still no physical hardware.
+
+## D13. What we never publish
+
+Timings or functional evaluations of QNX itself, and any QNX versus other operating system comparison, are barred by the QNX licence terms (ruling by QNX Developer Relations on the Devpost forum, read via the judges dossier). We may publish measurements of our own code, and we may show SLM restarting a process and a security policy refusing access.
+
+## D14. Host build environment
+
+**Decision.** Develop and test the Rust core in WSL Ubuntu 24.04 on the development laptop, with rustup installed there on 2026-12-10 (stable 1.100.1 and 1.85.1). The repository lives on the Windows side at `C:\Users\user\qnx-hackathon\car-updates` (outside OneDrive).
+
+**Why.** WSL Ubuntu 24.04 is where QEMU and the `virbr0` bridge for the QNX guest already live, `cargo fuzz` needs Linux, and Rust was not installed anywhere on the machine.
+
+## D15. License (proposed, the owner decides)
+
+**Proposal.** Apache-2.0: OSI approved, permissive, and includes an explicit patent grant, which matters in automotive. The `license` field in `Cargo.toml` says Apache-2.0; the LICENSE file is added only after the owner confirms.
