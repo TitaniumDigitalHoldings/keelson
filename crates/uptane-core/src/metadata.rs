@@ -178,10 +178,14 @@ impl Timestamp {
         let snapshot = meta
             .get("snapshot.json")
             .ok_or_else(|| malformed(file, "does not list snapshot.json"))?;
-        Ok(Self {
-            common,
-            snapshot: MetaFile::parse(snapshot, "snapshot.json", file)?,
-        })
+        let snapshot = MetaFile::parse(snapshot, "snapshot.json", file)?;
+        // 5.2.5: the Timestamp SHALL carry the Snapshot's hashes, and
+        // 5.4.4.5 checks them. Without them a different Snapshot of the same
+        // version would pass (mix-and-match).
+        if snapshot.hashes.is_none() {
+            return Err(malformed(file, "lists snapshot.json without its hashes"));
+        }
+        Ok(Self { common, snapshot })
     }
 }
 
@@ -619,6 +623,16 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn timestamp_must_carry_snapshot_hashes() {
+        let signed = json!({"_type": "timestamp", "version": 1, "expires": "2030-01-01T00:00:00Z",
+                            "meta": {"snapshot.json": {"version": 1}}});
+        assert!(is_malformed(Timestamp::parse(
+            &envelope(signed),
+            "test.json"
+        )));
     }
 
     #[test]
