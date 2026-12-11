@@ -94,7 +94,7 @@ From the Uptane Standard 2.1.0 and the Uptane Deployment Best Practices 2.1.0.
 | Advisories | `cargo audit` | host |
 | Licenses, bans, sources | `cargo deny check` | host |
 | Fuzzing | `cargo fuzz` on the metadata parsers | host (phase 2) |
-| Undefined behavior | Miri on the FFI crate | host (phase 2) |
+| Undefined behavior | Miri on the FFI crate (`keelson-ffi`) | host |
 | Memory errors | Valgrind on the QNX target | QNX in QEMU (phase 2) |
 | Tests on target | test binary run on QNX 8.0 | QNX in QEMU (phase 2) |
 
