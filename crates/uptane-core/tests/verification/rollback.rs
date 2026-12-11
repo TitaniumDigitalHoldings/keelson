@@ -7,7 +7,7 @@ use uptane_core::{Attack, Client, Error, Outcome};
 
 use crate::kit::{
     director_target, ecu, image_target, now, refused, scenario, sign, Key, Repo, Server, DASH_ECU,
-    DASH_HW, DASH_V2, DASH_V3,
+    DASH_HW, DASH_V2, DASH_V3, VIN,
 };
 
 /// The scenario with Director and Image metadata at version 2 trusted.
@@ -169,6 +169,109 @@ fn refuses_an_image_older_than_the_last_assignment() {
         .director
         .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}));
     let error = refused(client.update(&mut server, now()));
+    assert!(matches!(
+        error,
+        Error::ReleaseCounterRollback {
+            installed: 3,
+            received: 2,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn director_metadata_verified_in_a_refused_cycle_stays_trusted() {
+    // Director version 2 passes every signature and version check but names
+    // an ECU this car does not have. Version 2 is still the trusted
+    // version afterwards, so version 1 cannot be replayed.
+    let (mut server, mut client) = scenario();
+    client.update(&mut server, now()).unwrap();
+    let version_one = server.director.clone();
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, "unknown-ecu", DASH_HW, 2)}));
+    assert!(matches!(
+        client.update(&mut server, now()),
+        Err(Error::UnknownEcu { .. })
+    ));
+    server.director = version_one;
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(
+        error,
+        Error::VersionRollback {
+            trusted: 2,
+            received: 1,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_release_floor_survives_an_empty_director_cycle() {
+    // A compromised Director approves v3, then publishes nothing, then tries
+    // v2. The floor came from a fully verified approval, so it holds.
+    let (mut server, mut client) = scenario();
+    server.image.publish(json!({
+        "dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2),
+        "dashboard-v3.img": image_target(DASH_V3, DASH_HW, 3),
+    }));
+    server
+        .director
+        .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    client.update(&mut server, now()).unwrap();
+    server.director.publish_with(json!({}), |t| {
+        t["custom"] = json!({"vehicleIdentifier": VIN});
+    });
+    assert_eq!(client.update(&mut server, now()), Ok(Outcome::UpToDate));
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(
+        error,
+        Error::ReleaseCounterRollback {
+            installed: 3,
+            received: 2,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_director_alone_cannot_raise_the_release_floor() {
+    // A compromised Director re-lists the installed image with release
+    // counter 999, hoping to block every real update after it.
+    let (mut server, mut client) = scenario();
+    let Outcome::Install(images) = client.update(&mut server, now()).unwrap() else {
+        panic!("expected dashboard v2 to install");
+    };
+    client.record_installed(&images[0]).unwrap();
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 999)}));
+    assert_eq!(client.update(&mut server, now()), Ok(Outcome::UpToDate));
+
+    server.image.publish(json!({
+        "dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2),
+        "dashboard-v3.img": image_target(DASH_V3, DASH_HW, 3),
+    }));
+    server
+        .director
+        .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    assert!(matches!(
+        client.update(&mut server, now()),
+        Ok(Outcome::Install(_))
+    ));
+}
+
+#[test]
+fn refuses_to_record_an_older_install() {
+    let (mut server, mut client) = scenario();
+    let Outcome::Install(old) = client.update(&mut server, now()).unwrap() else {
+        panic!("expected dashboard v2 to install");
+    };
+    install_dashboard_v3(&mut server, &mut client);
+    let error = client.record_installed(&old[0]).unwrap_err();
     assert!(matches!(
         error,
         Error::ReleaseCounterRollback {

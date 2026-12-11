@@ -4,11 +4,11 @@
 //! anything.
 
 use serde_json::json;
-use uptane_core::{Attack, Error};
+use uptane_core::{Attack, Error, Outcome};
 
 use crate::kit::{
     client_for, director_target, ecu, hardware, image_target, now, refused, scenario, Key, Server,
-    BRAKE_HW, DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
+    BRAKE_ECU, BRAKE_HW, BRAKE_V5, DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
 };
 
 fn mismatch_reason(error: &Error) -> &str {
@@ -205,4 +205,29 @@ fn a_delegation_for_other_hardware_does_not_apply() {
     assert!(!server
         .requests
         .contains(&"Image first-supplier.json".to_owned()));
+}
+
+#[test]
+fn every_listed_image_is_cross_checked_not_only_new_ones() {
+    // Step 10: the installed dashboard image is still listed by the
+    // Director, but the Image repository no longer signs it.
+    let (mut server, mut client) = scenario();
+    let Outcome::Install(images) = client.update(&mut server, now()).unwrap() else {
+        panic!("expected dashboard v2 to install");
+    };
+    client.record_installed(&images[0]).unwrap();
+    server
+        .image
+        .publish(json!({"brake-v5.img": image_target(BRAKE_V5, BRAKE_HW, 5)}));
+    server.director.publish(json!({
+        "dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2),
+        "brake-v5.img": director_target(BRAKE_V5, BRAKE_ECU, BRAKE_HW, 5),
+    }));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::ImageNotFound {
+            filename: "dashboard-v2.img".to_owned()
+        }
+    );
 }

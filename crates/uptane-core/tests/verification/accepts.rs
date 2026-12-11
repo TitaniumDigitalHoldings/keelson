@@ -199,24 +199,6 @@ fn director_with_no_images_must_name_this_vehicle() {
 }
 
 #[test]
-fn a_refused_cycle_leaves_the_trusted_state_unchanged() {
-    let (mut server, mut client) = scenario();
-    approved(client.update(&mut server, now()).unwrap());
-    let good = server.director.clone();
-    server
-        .director
-        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, "unknown-ecu", DASH_HW, 2)}));
-    assert!(matches!(
-        client.update(&mut server, now()),
-        Err(Error::UnknownEcu { .. })
-    ));
-    // Director version 2 was refused, so it never became trusted and
-    // version 1 is not treated as a rollback.
-    server.director = good;
-    approved(client.update(&mut server, now()).unwrap());
-}
-
-#[test]
 fn provisioned_root_must_sign_itself() {
     let image = Repo::new(10);
     let director = Repo::new(20);

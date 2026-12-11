@@ -57,6 +57,9 @@ fn caps_root_rotations_per_cycle() {
     let error = refused(client.update(&mut server, now()));
     assert_eq!(error, Error::TooManyRootRotations { limit: 2 });
     assert_eq!(error.attack(), Some(Attack::EndlessData));
+    // The two Roots it did verify are kept, so the next cycle finishes the
+    // chain instead of starting over and failing forever.
+    assert!(client.update(&mut server, now()).is_ok());
 }
 
 #[test]

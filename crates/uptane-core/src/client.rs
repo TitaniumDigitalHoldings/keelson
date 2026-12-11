@@ -1,5 +1,7 @@
 //! Full verification on the Primary ECU (Uptane 2.1.0 section 5.4.4.2).
 
+use std::collections::BTreeMap;
+
 use crate::delegation;
 use crate::director::{self, Assignment};
 use crate::error::Error;
@@ -76,6 +78,8 @@ pub struct Client {
     image: TrustedRepository,
     vehicle: Vehicle,
     limits: Limits,
+    /// Per ECU, the highest release counter that passed full verification.
+    release_floors: BTreeMap<EcuSerial, u64>,
 }
 
 impl Client {
@@ -92,6 +96,7 @@ impl Client {
             image: TrustedRepository::new(RepositoryKind::Image, image_root)?,
             vehicle,
             limits: Limits::default(),
+            release_floors: BTreeMap::new(),
         })
     }
 
@@ -111,28 +116,41 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// [`Error::UnknownEcu`] if the image's ECU is not part of the vehicle.
+    /// [`Error::UnknownEcu`] if the image's ECU is not part of the vehicle,
+    /// and [`Error::ReleaseCounterRollback`] if the ECU already runs an
+    /// image with a higher release counter.
     pub fn record_installed(&mut self, image: &ApprovedImage) -> Result<(), Error> {
+        if let Some(current) = self.vehicle.installed(&image.ecu) {
+            if image.release_counter < current.release_counter() {
+                return Err(Error::ReleaseCounterRollback {
+                    ecu: image.ecu.clone(),
+                    installed: current.release_counter(),
+                    received: image.release_counter,
+                });
+            }
+        }
         let installed = InstalledImage::new(
             &image.filename,
             image.length,
             image.hashes.clone(),
             image.release_counter,
         );
-        if self.vehicle.set_installed(&image.ecu, installed) {
-            Ok(())
-        } else {
-            Err(Error::UnknownEcu {
+        if !self.vehicle.set_installed(&image.ecu, installed) {
+            return Err(Error::UnknownEcu {
                 ecu: image.ecu.clone(),
-            })
+            });
         }
+        self.raise_release_floor(&image.ecu, image.release_counter);
+        Ok(())
     }
 
     /// Runs one full verification cycle (5.4.4.2) with `now` taken from the
     /// vehicle's secure time source (step 1).
     ///
-    /// On success the newly verified metadata becomes trusted. On any error
-    /// nothing changes, and the error names the attack it refused.
+    /// Each metadata file becomes trusted as soon as it passes its own
+    /// checks, so an error later in the cycle does not undo it (DECISIONS
+    /// D9). When anything is new, every image the Director lists, installed
+    /// or not, is checked against the Image repository (step 10).
     ///
     /// # Errors
     ///
@@ -140,35 +158,33 @@ impl Client {
     /// reported, and verification stops at the first one.
     pub fn update(&mut self, fetcher: &mut dyn Fetcher, now: UtcTime) -> Result<Outcome, Error> {
         // Steps 2 to 5: Director Root, Timestamp, Snapshot, Targets.
-        let director = self.director.refresh(fetcher, now, &self.limits)?;
+        self.director.refresh(fetcher, now, &self.limits)?;
         let director_file = format!(
             "{} {}",
             RepositoryKind::Director,
             MetadataFile::Targets.file_name()
         );
-        let director_targets = director.targets().ok_or_else(|| Error::Missing {
+        let director_targets = self.director.targets().ok_or_else(|| Error::Missing {
             file: director_file.clone(),
         })?;
         let assignments = director::assignments(director_targets, &self.vehicle, &director_file)?;
 
         // Step 6: stop if every ECU already runs what it is assigned.
-        let pending: Vec<Assignment> = assignments
-            .into_iter()
-            .filter(|assignment| !self.is_installed(assignment))
-            .collect();
-        if pending.is_empty() {
-            self.director = director;
+        if assignments
+            .iter()
+            .all(|assignment| self.is_installed(assignment))
+        {
             return Ok(Outcome::UpToDate);
         }
 
         // Steps 6 to 9: Image Root, Timestamp, Snapshot, Targets.
-        let mut image = self.image.refresh(fetcher, now, &self.limits)?;
+        self.image.refresh(fetcher, now, &self.limits)?;
 
-        // Steps 10 to 12: every Director image must match the Image repository.
-        let mut approved = Vec::with_capacity(pending.len());
-        for assignment in pending {
+        // Steps 10 to 12, for every image the Director lists.
+        let mut approved = Vec::new();
+        for assignment in assignments {
             let image_target = delegation::find_image(
-                &mut image,
+                &mut self.image,
                 fetcher,
                 now,
                 &self.limits,
@@ -177,17 +193,20 @@ impl Client {
             )?;
             check_match(&assignment, &image_target)?;
             self.check_release_counter(&assignment)?;
-            approved.push(ApprovedImage {
-                ecu: assignment.ecu,
-                hardware_id: assignment.hardware_id,
-                filename: assignment.filename,
-                length: assignment.target.length,
-                hashes: assignment.target.hashes,
-                release_counter: assignment.target.release_counter,
-            });
+            if !self.is_installed(&assignment) {
+                approved.push(ApprovedImage {
+                    ecu: assignment.ecu,
+                    hardware_id: assignment.hardware_id,
+                    filename: assignment.filename,
+                    length: assignment.target.length,
+                    hashes: assignment.target.hashes,
+                    release_counter: assignment.target.release_counter,
+                });
+            }
         }
-        self.director = director;
-        self.image = image;
+        for image in &approved {
+            self.raise_release_floor(&image.ecu, image.release_counter);
+        }
         Ok(Outcome::Install(approved))
     }
 
@@ -203,25 +222,22 @@ impl Client {
             })
     }
 
-    /// Step 12.3 and 5.4.3.4 step 5: the release counter never goes down,
-    /// compared with both the installed image and the previously trusted
-    /// Director assignment for the same ECU.
+    /// Step 12.3 and 5.4.3.4 step 5: the release counter never goes down.
+    /// The floor is the higher of the installed image's counter and the
+    /// highest counter ever approved for the ECU. Only images that passed
+    /// full verification raise it, so a compromised Director alone can
+    /// neither lower nor inflate it (5.2.3.1.1).
     fn check_release_counter(&self, assignment: &Assignment) -> Result<(), Error> {
         let installed = self
             .vehicle
             .installed(&assignment.ecu)
             .map_or(0, InstalledImage::release_counter);
-        let previously_assigned = self
-            .director
-            .targets()
-            .and_then(|targets| {
-                targets
-                    .targets
-                    .values()
-                    .find(|target| target.ecus.contains_key(&assignment.ecu))
-            })
-            .map_or(0, |target| target.release_counter);
-        let floor = installed.max(previously_assigned);
+        let approved = self
+            .release_floors
+            .get(&assignment.ecu)
+            .copied()
+            .unwrap_or(0);
+        let floor = installed.max(approved);
         let received = assignment.target.release_counter;
         if received < floor {
             Err(Error::ReleaseCounterRollback {
@@ -232,6 +248,11 @@ impl Client {
         } else {
             Ok(())
         }
+    }
+
+    fn raise_release_floor(&mut self, ecu: &EcuSerial, counter: u64) {
+        let floor = self.release_floors.entry(ecu.clone()).or_insert(0);
+        *floor = (*floor).max(counter);
     }
 }
 

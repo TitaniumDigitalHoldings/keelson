@@ -170,20 +170,19 @@ impl TrustedRepository {
     }
 
     /// Runs the Root, Timestamp, Snapshot and Targets steps of full
-    /// verification and returns the updated state. `self` is unchanged, so a
-    /// failed cycle leaves the last good state in place (DECISIONS D9).
+    /// verification. Each file becomes trusted as soon as it passes its own
+    /// checks, so progress survives a later failure and a verified version
+    /// can never be replayed down (DECISIONS D9).
     pub(crate) fn refresh(
-        &self,
+        &mut self,
         fetcher: &mut dyn Fetcher,
         now: UtcTime,
         limits: &Limits,
-    ) -> Result<Self, Error> {
-        let mut next = self.clone();
-        next.update_root(fetcher, now, limits)?;
-        next.update_timestamp(fetcher, now, limits)?;
-        next.update_snapshot(fetcher, now, limits)?;
-        next.update_targets(fetcher, now, limits)?;
-        Ok(next)
+    ) -> Result<(), Error> {
+        self.update_root(fetcher, now, limits)?;
+        self.update_timestamp(fetcher, now, limits)?;
+        self.update_snapshot(fetcher, now, limits)?;
+        self.update_targets(fetcher, now, limits)
     }
 
     /// The verified top-level Targets metadata, once `refresh` has run.
@@ -234,7 +233,6 @@ impl TrustedRepository {
         now: UtcTime,
         limits: &Limits,
     ) -> Result<(), Error> {
-        let original = self.root.value.clone();
         let mut rotations: u64 = 0;
         loop {
             let current = &self.root.value;
@@ -285,6 +283,20 @@ impl TrustedRepository {
                     received: new_root.common.version,
                 });
             }
+            // Step 4, applied at each version so it also holds when the
+            // rotation limit stops the loop part way: after a Timestamp or
+            // Snapshot key rotation, forget the old files so a fast-forward
+            // attack can be recovered from.
+            let rotated = |old: &RoleKeys, new: &RoleKeys| {
+                old.key_set(&current.keys) != new.key_set(&new_root.keys)
+                    || old.threshold != new.threshold
+            };
+            if rotated(&current.timestamp, &new_root.timestamp)
+                || rotated(&current.snapshot, &new_root.snapshot)
+            {
+                self.timestamp = None;
+                self.snapshot = None;
+            }
             self.root = Verified {
                 raw: bytes,
                 value: new_root,
@@ -296,19 +308,7 @@ impl TrustedRepository {
             &self.label(&MetadataFile::Root(root.common.version)),
             &root.common,
             now,
-        )?;
-        // Step 4: after a Timestamp or Snapshot key rotation, forget the old
-        // files so a fast-forward attack can be recovered from.
-        let rotated = |old: &RoleKeys, new: &RoleKeys| {
-            old.key_set(&original.keys) != new.key_set(&root.keys) || old.threshold != new.threshold
-        };
-        if rotated(&original.timestamp, &root.timestamp)
-            || rotated(&original.snapshot, &root.snapshot)
-        {
-            self.timestamp = None;
-            self.snapshot = None;
-        }
-        Ok(())
+        )
     }
 
     /// 5.4.4.4: Timestamp.

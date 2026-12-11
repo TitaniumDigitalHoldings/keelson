@@ -74,13 +74,17 @@ The brief asked us to choose between the `tuf` crate (rust-tuf), the `tough` cra
 
 **Not supported, rejected on sight:** multi-role delegations (Uptane 5.4.4.8), hashed-bin delegations (`path_hash_prefixes`), encrypted images. Each would be added with its own tests if a demo scenario needs it.
 
-## D9. Step 4 and step 8 of full verification reuse stored metadata instead of stopping
+## D9. Stored metadata, early stops, and what survives a failed cycle
 
-**Decision.** When the new Timestamp shows the Snapshot has not changed, we reuse the stored Snapshot and Targets (re-checking that they have not expired) and continue to the "is anything not yet installed" check, instead of stopping outright.
+**Reuse instead of stopping.** When the new Timestamp shows the Snapshot has not changed (full verification steps 4 and 8), we reuse the stored Snapshot and Targets and re-run every check on them (signatures against the current keys, versions, expiry), then continue to the "is anything not yet installed" check, instead of stopping outright. The standard's early stop is an optimization; stopping would mean an image that was approved but failed to install (power loss, say) is never retried until the Director publishes new metadata. Re-verifying stored metadata is never weaker.
 
-**Why.** The standard's early stop is an optimization. Stopping would mean an image that was approved but failed to install (power loss, say) is never retried until the Director publishes new metadata. Reusing stored metadata performs every check the standard asks for, plus an expiry re-check, so it is never weaker.
+**Verified files are kept as soon as they pass.** Each metadata file becomes trusted the moment it passes its own checks, as TUF clients do. A failure later in the same cycle does not undo it. Two consequences: a long chain of Root rotations completes over several cycles, each capped by `Limits::root_rotations`; and a Director version that was fully verified can never be replayed down, even if the Image repository step then failed.
 
-**Also.** One update cycle works on a copy of the trusted metadata and saves it only if the whole cycle succeeds. A cycle that fails half way leaves the last fully verified state untouched.
+**Release counter floor.** Per ECU, the client keeps the highest release counter that passed full verification against both repositories, and the counter of the installed image. A new image below either is refused. Only a fully verified approval or a recorded install raises the floor, so a compromised Director alone can neither lower it nor inflate it to block real updates (Uptane 5.2.3.1.1). The floor lives in memory for now; it is persisted with the trusted metadata in phase 2.
+
+**Step 10 covers every listed image.** When anything is new, every image the Director lists is checked against the Image repository, including images already installed.
+
+**History.** The first version kept nothing from a failed cycle and took the counter floor from the previous Director metadata. The independent review on 2026-12-10 showed that this could block updates forever after 33 Root rotations, let a verified Director version be replayed down, and let a compromised Director alone move the floor. All three are fixed and have tests.
 
 ## D10. Randomness on QNX: no `getrandom` in the core
 
