@@ -153,3 +153,15 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **Static address.** The guest uses 192.168.122.20, not DHCP. WSL 2 stops a distribution about a minute after its last `wsl.exe` session ends; that kills libvirt's DHCP server while `virbr0`, which lives in the WSL virtual machine, survives. With a static address the guest does not depend on DHCP. For the same reason `vm.sh run` keeps QEMU in the foreground: the session that starts it keeps the distribution alive.
 
 **Tradeoff.** The image is ours, not QNX's reference image, so anyone reproducing our results rebuilds it with `scripts/vm.sh image`.
+
+## D19. Rust for QNX: upstream nightly with build-std, until QNX's package is installed
+
+**What the brief asks.** BRIEF section 2 names QNX's shipped Rust (rustc 1.85.1, target `x86_64-pc-nto-qnx800`). That package, "QNX SDP 8.0 Tools - Rust toolchain (Windows 64-bit)" (`com.qnx.qnx800.host.win.x86_64.rust`), is listed in the Software Center but is not installed on this machine, and installing it needs a myQNX sign-in that only the owner can do. This entry is therefore a stopgap, raised with the owner under Build Law 4.
+
+**What we use now.** Upstream Rust 1.85.1 has no QNX 8.0 target (only QNX 7.x). Upstream renamed the QNX 8 targets in 2026: stable 1.100.1 lists `x86_64-pc-qnx`, described as "x86 64-bit QNX SDP 8.0+", tier 3, linked with the SDP's `qcc -Vgcc_ntox86_64_cxx`. Tier 3 means no prebuilt standard library, so `scripts/qnx-cargo.sh` builds it from source with `-Zbuild-std`, which needs a nightly toolchain; we pin `nightly-2026-12-10` (rustc 1.102.0-nightly 4d56d8a17) so the build is repeatable. D12 item 1 still holds for QNX's own toolchain; with upstream Rust the name is `x86_64-pc-qnx`.
+
+**What does not change.** The source is the same for every target. The minimum Rust version stays 1.85 and the host tests still run on 1.85.1 (D11).
+
+**Windows-hosted SDP from WSL.** The SDP on this machine is the Windows-hosted one, and the build runs in WSL. `scripts/qcc-wsl.sh` translates rustc's Linux paths into Windows paths for `qcc.exe`. `qcc.exe` then hands every object file to `ld` on one Windows command line, which is limited to 32 KiB; a debug test build with 256 codegen units overflows it (qcc reports "Invalid argument", and a response file does not help because qcc expands it). Builds through the shim therefore turn off incremental compilation and use 16 codegen units. With a Linux-hosted SDP neither workaround is used.
+
+**If the owner installs QNX's package.** We rebuild with it, rerun the target tests, and make it the documented build if it passes.
