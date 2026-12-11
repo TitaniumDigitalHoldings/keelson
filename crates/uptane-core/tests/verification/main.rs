@@ -13,5 +13,6 @@ mod accepts;
 mod freeze;
 mod kit;
 mod mismatch;
+mod mix_and_match;
 mod rollback;
 mod signatures;
