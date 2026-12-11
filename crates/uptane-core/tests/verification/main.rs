@@ -10,4 +10,5 @@
 )]
 
 mod accepts;
+mod freeze;
 mod kit;

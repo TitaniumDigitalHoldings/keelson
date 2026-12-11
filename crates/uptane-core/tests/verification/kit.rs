@@ -7,8 +7,8 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256, Sha512};
 use uptane_core::{
-    canonical_json, Client, EcuSerial, FetchError, Fetcher, HardwareId, MetadataFile,
-    RepositoryKind, UtcTime, Vehicle,
+    canonical_json, Client, EcuSerial, Error, FetchError, Fetcher, HardwareId, MetadataFile,
+    Outcome, RepositoryKind, UtcTime, Vehicle,
 };
 
 pub const EXPIRES: &str = "2027-01-01T00:00:00Z";
@@ -24,6 +24,16 @@ pub const BRAKE_V5: &[u8] = b"brake controller, version 5";
 /// The time every test runs at unless it says otherwise.
 pub fn now() -> UtcTime {
     UtcTime::parse("2026-12-14T19:00:00Z").unwrap()
+}
+
+/// A day after every file the kit signs has expired.
+pub fn after_expiry() -> UtcTime {
+    UtcTime::parse("2027-01-02T00:00:00Z").unwrap()
+}
+
+/// The error an update cycle must fail with.
+pub fn refused(result: Result<Outcome, Error>) -> Error {
+    result.expect_err("the update should have been refused")
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -257,6 +267,13 @@ impl Repo {
 
     pub fn put(&mut self, name: &str, bytes: Vec<u8>) {
         self.files.insert(name.to_owned(), bytes);
+    }
+
+    /// Re-signs file `name` with `key` after `edit` changes its `signed` part.
+    pub fn resign(&mut self, name: &str, key: &Key, edit: impl FnOnce(&mut Value)) {
+        let mut signed = self.signed_part(name);
+        edit(&mut signed);
+        self.put(name, sign(&signed, &[key]));
     }
 
     pub fn signed_part(&self, name: &str) -> Value {
