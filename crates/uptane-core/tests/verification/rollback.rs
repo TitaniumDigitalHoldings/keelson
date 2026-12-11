@@ -1,0 +1,180 @@
+//! Rollback attacks (Uptane 4.3.3): older metadata or an older image
+//! presented as current. Refused by version checks against trusted
+//! metadata and by release counters that never go down.
+
+use serde_json::json;
+use uptane_core::{Attack, Client, Error, Outcome};
+
+use crate::kit::{
+    director_target, ecu, image_target, now, refused, scenario, sign, Key, Repo, Server, DASH_ECU,
+    DASH_HW, DASH_V2, DASH_V3,
+};
+
+/// The scenario with Director and Image metadata at version 2 trusted.
+fn trusted_at_version_two() -> (Server, Client, Repo) {
+    let (mut server, mut client) = scenario();
+    let version_one = server.director.clone();
+    server.director.publish(json!({
+        "dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)
+    }));
+    client.update(&mut server, now()).unwrap();
+    (server, client, version_one)
+}
+
+#[test]
+fn refuses_a_replayed_older_timestamp() {
+    let (mut server, mut client, version_one) = trusted_at_version_two();
+    server.director = version_one;
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::VersionRollback {
+            file: "Director timestamp.json".to_owned(),
+            trusted: 2,
+            received: 1,
+        }
+    );
+    assert_eq!(error.attack(), Some(Attack::Rollback));
+}
+
+#[test]
+fn refuses_a_new_timestamp_that_points_to_an_older_snapshot() {
+    let (mut server, mut client, version_one) = trusted_at_version_two();
+    let old_snapshot = version_one.file("snapshot.json");
+    server.director.publish_timestamp(3, &old_snapshot, 1);
+    server.director.put("snapshot.json", old_snapshot);
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::VersionRollback {
+            file: "Director timestamp.json entry for snapshot.json".to_owned(),
+            trusted: 2,
+            received: 1,
+        }
+    );
+}
+
+#[test]
+fn refuses_a_new_snapshot_that_points_to_older_targets() {
+    let (mut server, mut client, version_one) = trusted_at_version_two();
+    server
+        .director
+        .put("targets.json", version_one.file("targets.json"));
+    server.director.publish_snapshot_and_timestamp(3, 1);
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::VersionRollback {
+            file: "Director snapshot.json entry for targets.json".to_owned(),
+            trusted: 2,
+            received: 1,
+        }
+    );
+}
+
+#[test]
+fn refuses_a_snapshot_that_drops_a_delegated_role() {
+    let (mut server, mut client) = scenario();
+    let supplier = Key::new(40);
+    server
+        .image
+        .publish_delegated("dash-supplier", 1, json!({}), &[&supplier]);
+    server
+        .image
+        .publish(json!({"dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2)}));
+    client.update(&mut server, now()).unwrap();
+
+    server.image.delegated.clear();
+    server
+        .image
+        .publish(json!({"dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2)}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::TargetsRemoved {
+            file: "Image snapshot.json".to_owned(),
+            targets: "dash-supplier.json".to_owned(),
+        }
+    );
+    assert_eq!(error.attack(), Some(Attack::Rollback));
+}
+
+#[test]
+fn refuses_a_root_that_skips_a_version() {
+    let (mut server, mut client) = scenario();
+    let root_key = server.director.root_keys[0].clone();
+    let signed = server.director.root_signed(3);
+    server
+        .director
+        .put("2.root.json", sign(&signed, &[&root_key]));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::RootVersion {
+            file: "Director 2.root.json".to_owned(),
+            expected: 2,
+            received: 3,
+        }
+    );
+}
+
+fn install_dashboard_v3(server: &mut Server, client: &mut Client) {
+    server.image.publish(json!({
+        "dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2),
+        "dashboard-v3.img": image_target(DASH_V3, DASH_HW, 3),
+    }));
+    server
+        .director
+        .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    match client.update(server, now()).unwrap() {
+        Outcome::Install(images) => client.record_installed(&images[0]).unwrap(),
+        Outcome::UpToDate => panic!("expected dashboard v3 to install"),
+    }
+}
+
+#[test]
+fn refuses_an_image_older_than_the_installed_one() {
+    // A compromised Director tries to send the ECU back to a vulnerable
+    // release that both repositories once signed.
+    let (mut server, mut client) = scenario();
+    install_dashboard_v3(&mut server, &mut client);
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::ReleaseCounterRollback {
+            ecu: ecu(DASH_ECU),
+            installed: 3,
+            received: 2,
+        }
+    );
+    assert_eq!(error.attack(), Some(Attack::Rollback));
+}
+
+#[test]
+fn refuses_an_image_older_than_the_last_assignment() {
+    // Even before v3 is installed, the Director may not walk back to v2.
+    let (mut server, mut client) = scenario();
+    server.image.publish(json!({
+        "dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2),
+        "dashboard-v3.img": image_target(DASH_V3, DASH_HW, 3),
+    }));
+    server
+        .director
+        .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    client.update(&mut server, now()).unwrap();
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(
+        error,
+        Error::ReleaseCounterRollback {
+            installed: 3,
+            received: 2,
+            ..
+        }
+    ));
+}
