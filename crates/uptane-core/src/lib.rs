@@ -11,7 +11,11 @@
 #![forbid(unsafe_code)]
 
 mod canonical;
+mod error;
+mod ids;
 mod time;
 
 pub use canonical::{encode as canonical_json, FloatNotAllowed};
+pub use error::{Attack, Error};
+pub use ids::{EcuSerial, HardwareId};
 pub use time::UtcTime;
