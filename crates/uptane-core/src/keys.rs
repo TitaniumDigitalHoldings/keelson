@@ -51,6 +51,10 @@ pub(crate) struct SignatureEntry {
 /// Signatures by keys the role does not list, signatures that do not decode
 /// and signatures that do not verify are not counted. A key listed under
 /// two key IDs, or signing twice, counts once.
+///
+/// Only the first signature entry for each key ID is tried, and checking
+/// stops once the threshold is met, so a file padded with junk signatures
+/// costs at most one verification per key the role lists (RULEBOOK S2).
 pub(crate) fn check_threshold(
     file: &str,
     message: &[u8],
@@ -58,14 +62,24 @@ pub(crate) fn check_threshold(
     role: &RoleKeys,
     keys: &KeyMap,
 ) -> Result<(), Error> {
+    let met = |count: usize| {
+        role.threshold >= 1 && u64::try_from(count).is_ok_and(|count| count >= role.threshold)
+    };
     let mut signers = BTreeSet::new();
+    let mut tried = BTreeSet::new();
     for entry in signatures {
-        if !role.keyids.contains(&entry.keyid) {
+        if met(signers.len()) {
+            break;
+        }
+        if !role.keyids.contains(&entry.keyid) || !tried.insert(entry.keyid.as_str()) {
             continue;
         }
         let Some(PublicKey::Ed25519(public)) = keys.get(&entry.keyid) else {
             continue;
         };
+        if signers.contains(public) {
+            continue;
+        }
         let Some(signature) = decode_signature(&entry.sig) else {
             continue;
         };
@@ -80,8 +94,7 @@ pub(crate) fn check_threshold(
         }
     }
     let valid = signers.len();
-    let met = u64::try_from(valid).is_ok_and(|count| count >= role.threshold);
-    if role.threshold >= 1 && met {
+    if met(valid) {
         Ok(())
     } else {
         Err(Error::Threshold {
@@ -251,6 +264,33 @@ mod tests {
         let (role, mut keys) = setup(1);
         keys.insert("k1".to_owned(), PublicKey::Unsupported);
         let result = check_threshold("f", MESSAGE, &[sign("k1", 1)], &role, &keys);
+        assert_eq!(valid_count(result), Some(0));
+    }
+
+    #[test]
+    fn junk_signatures_cost_one_attempt_per_key_id() {
+        let (role, keys) = setup(1);
+        let junk = SignatureEntry {
+            keyid: "k1".to_owned(),
+            sig: "00".repeat(64),
+        };
+        let mut signatures = vec![junk; 100_000];
+        signatures.push(sign("k2", 2));
+        assert_eq!(
+            check_threshold("f", MESSAGE, &signatures, &role, &keys),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn only_the_first_entry_for_a_key_id_counts() {
+        let (role, keys) = setup(1);
+        let junk = SignatureEntry {
+            keyid: "k1".to_owned(),
+            sig: "00".repeat(64),
+        };
+        let signatures = [junk, sign("k1", 1)];
+        let result = check_threshold("f", MESSAGE, &signatures, &role, &keys);
         assert_eq!(valid_count(result), Some(0));
     }
 
