@@ -1,0 +1,115 @@
+date: 2026-12-11T23:29:11Z
+commit: fa560ca
+target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+
+== 00-factory
+   The car runs dashboard v1, as the Director assigns. Nothing to do.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v1.img (release 1)
+slot: a
+last: up to date
+-- after the trial: last: up to date
+-- current -> slot-a; the service says: dashboard v1 running
+
+== 01-update-v2
+   A genuine update: dashboard v2, signed by both repositories.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: nothing
+slot: b
+on trial: dashboard-v2.img until 2026-12-11T23:29:33Z
+last: installed dashboard-v2.img, waiting for it to report healthy
+-- after the trial: last: dashboard-v2.img reported healthy and is now installed
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 02-attack-rollback
+   ROLLBACK: the server replays the factory metadata to push the car back to v1.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v2.img (release 2)
+slot: b
+last: REFUSED (rollback attack): Director timestamp.json is version 1, older than trusted version 2 (rollback attack refused)
+-- after the trial: last: REFUSED (rollback attack): Director timestamp.json is version 1, older than trusted version 2 (rollback attack refused)
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 03-attack-freeze
+   FREEZE: the server serves metadata whose expiry date has passed.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v2.img (release 2)
+slot: b
+last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-10T23:28:46Z (freeze attack refused)
+-- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-10T23:28:46Z (freeze attack refused)
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 04-attack-mix-and-match
+   MIX-AND-MATCH: today's Snapshot served with an older Targets file.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v2.img (release 2)
+slot: b
+last: REFUSED (mix-and-match attack): Director targets.json is version 2, but snapshot.json lists version 3 (mix-and-match attack refused)
+-- after the trial: last: REFUSED (mix-and-match attack): Director targets.json is version 2, but snapshot.json lists version 3 (mix-and-match attack refused)
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 05-attack-endless-data
+   ENDLESS DATA: a 4 MiB timestamp.json to exhaust the car's memory.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v2.img (release 2)
+slot: b
+last: REFUSED (endless data attack): Director timestamp.json is larger than 16384 bytes (endless data attack refused)
+-- after the trial: last: REFUSED (endless data attack): Director timestamp.json is larger than 16384 bytes (endless data attack refused)
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 06-attack-compromised-director
+   COMPROMISED DIRECTOR: stolen Director keys assign software the Image repository never signed.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v2.img (release 2)
+slot: b
+last: REFUSED (arbitrary software attack): the Image repository has no signed metadata for dashboard-evil.img (arbitrary software attack refused)
+-- after the trial: last: REFUSED (arbitrary software attack): the Image repository has no signed metadata for dashboard-evil.img (arbitrary software attack refused)
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 07-attack-tampered-image
+   ARBITRARY SOFTWARE: v3 is approved, but the mirror swaps the file for malware.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: dashboard-v2.img (release 2)
+slot: b
+last: REFUSED (arbitrary software attack): dashboard-v3.img does not match its sha256 hash (arbitrary software attack refused)
+-- after the trial: last: REFUSED (arbitrary software attack): dashboard-v3.img does not match its sha256 hash (arbitrary software attack refused)
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 08-broken-update
+   A genuine but broken update: v3 exits with an error on start, never reports healthy, and the car rolls back on its own.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: nothing
+slot: a
+on trial: dashboard-v3.img until 2026-12-11T23:29:39Z
+last: installed dashboard-v3.img, waiting for it to report healthy
+-- after the trial: last: ROLLED BACK: dashboard-v3.img did not report healthy in time; the previous image runs again
+-- current -> slot-b; the service says: dashboard v2 running
+
+== 09-fixed-update
+   The fix: dashboard v4 installs and reports healthy.
+vehicle: KEELSON-DEMO-0001
+ecu: dash-01 (qnx-x86_64-dashboard)
+installed: nothing
+slot: a
+on trial: dashboard-v4.img until 2026-12-11T23:30:00Z
+last: installed dashboard-v4.img, waiting for it to report healthy
+-- after the trial: last: dashboard-v4.img reported healthy and is now installed
+-- current -> slot-a; the service says: dashboard v4 running
+
+== What the service printed, in order (repeated lines counted)
+      2 dashboard v1 running
+      1 dashboard v2 running
+     10 dashboard v3: configuration error, exiting
+      1 dashboard v2 running
+      1 dashboard v4 running
+
+== Times SLM started the service's launcher: 1
