@@ -9,7 +9,7 @@ car() { scripts/vm.sh ssh "$@"; }
 
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' (uncommitted changes)')"
+    echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
     echo "target: $(car uname -a)"
     for step in $(ls target/demo/www | grep -v '^live$'); do
         echo
