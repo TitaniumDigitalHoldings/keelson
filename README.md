@@ -8,11 +8,13 @@ A car's software update client has one job that matters more than any other: ref
 
 Phase 1 is the verification core, `crates/uptane-core`, built and tested on the host. It does Uptane 2.1.0 full verification of the Director and Image repositories: Root rotation, Timestamp, Snapshot and Targets checks, delegations, the Director's ECU and hardware rules, release counters, and image length and hash checks. Every refusal names the attack it stopped.
 
-Not yet done, and so not claimed: running on QNX in QEMU, the QNX layer (A/B boot images, security policy, SLM, `/dev/ota` resource manager), signed version manifests, and interop tests against aktualizr's `uptane-generator`.
+The same tests pass on QNX OS 8.0 x86_64 in QEMU (see below).
+
+Not yet done, and so not claimed: the QNX layer (A/B boot images, security policy, SLM, `/dev/ota` resource manager), signed version manifests, and interop tests against aktualizr's `uptane-generator`.
 
 ## Build and test (host)
 
-Requirements: Rust via rustup with the stable and `1.85.1` toolchains (1.85.1 is the Rust that QNX SDP 8.0.3 ships), `cargo-deny` and `cargo-audit`.
+Requirements: Rust via rustup with the stable and `1.85.1` toolchains (1.85.1 is the minimum supported Rust version, the one QNX ships in its own Rust package), `cargo-deny` and `cargo-audit`.
 
 ```sh
 scripts/check.sh
@@ -29,6 +31,21 @@ That runs, and stops at the first failure:
 | `cargo audit` | 0 vulnerabilities in 31 crates |
 
 The core crate has `#![forbid(unsafe_code)]`. How the code is reviewed is in [RULEBOOK.md](RULEBOOK.md), every design choice is in [DECISIONS.md](DECISIONS.md), and how it lines up with UN R155, UN R156, ISO/SAE 21434, ISO 24089 and Uptane is in [STANDARDS-MAP.md](STANDARDS-MAP.md).
+
+## Build and test on QNX OS 8.0 (x86_64, QEMU)
+
+Requirements: QNX SDP 8.0 with the free non-commercial license, Linux or WSL 2 with QEMU, KVM and libvirt's `default` network, and Rust via rustup with the `nightly-2026-12-10` toolchain and its `rust-src` component. Why a pinned nightly: upstream Rust's QNX 8.0 target, `x86_64-pc-qnx`, is tier 3, so the standard library is built from source ([DECISIONS D19](DECISIONS.md)).
+
+```sh
+source ~/qnx800/qnxsdp-env.sh       # or, on WSL with a Windows-hosted SDP: export QNX_SDP_WINDOWS=/mnt/c/Users/<you>/qnx800
+scripts/vm.sh image                 # build the QNX image with mkqnximage
+scripts/vm.sh run                   # boot it under KVM (leave it running)
+scripts/qnx-test.sh                 # cross-build the tests, run them on QNX, log to results/
+```
+
+| Check | Result on 2026-12-11 | Proof |
+|---|---|---|
+| Workspace tests on QNX OS 8.0 x86_64 in QEMU | 130 passed, 0 failed (56 unit, 74 integration) | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
 
 ## Provenance
 

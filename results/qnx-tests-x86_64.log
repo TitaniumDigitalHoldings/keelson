@@ -1,0 +1,148 @@
+date: 2026-12-11T22:45:44Z
+commit: 99cc2d3
+target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+rustc: rustc 1.102.0-nightly (4d56d8a17 2026-12-09)
+
+== uptane_core-3f750bbd80b23e17
+
+running 56 tests
+test canonical::tests::escapes_only_quote_and_backslash ... ok
+test canonical::tests::keeps_unnormalized_strings_distinct ... ok
+test canonical::tests::matches_a_tuf_signed_payload_shape ... ok
+test canonical::tests::refuses_floats ... ok
+test canonical::tests::sorts_keys_and_drops_whitespace ... ok
+test canonical::tests::sorts_keys_by_bytes ... ok
+test canonical::tests::writes_integer_extremes ... ok
+test delegation::tests::literal_patterns_match_exactly ... ok
+test delegation::tests::question_mark_is_one_character_but_not_a_slash ... ok
+test delegation::tests::star_stays_within_one_path_segment ... ok
+test delegation::tests::trailing_stars_match_the_empty_rest ... ok
+test encoding::tests::base64_matches_rfc4648_vectors ... ok
+test encoding::tests::base64_rejects_bad_input ... ok
+test encoding::tests::hex_decodes_both_cases ... ok
+test encoding::tests::hex_rejects_bad_input ... ok
+test error::tests::image_overrun_is_endless_data_and_shortfall_is_not ... ok
+test error::tests::names_the_attack_in_the_message ... ok
+test error::tests::transport_failures_name_no_attack ... ok
+test hash::tests::known_sha256_vector ... ok
+test hash::tests::matching_bytes_pass_every_algorithm ... ok
+test hash::tests::names_round_trip ... ok
+test hash::tests::rejects_empty_duplicate_and_wrong_length_sets ... ok
+test hash::tests::reports_the_algorithm_that_differs ... ok
+test ids::tests::keeps_text_unchanged ... ok
+test ids::tests::rejects_empty_identifiers ... ok
+test image::tests::accepts_the_exact_image_in_chunks ... ok
+test image::tests::cuts_off_an_endless_image ... ok
+test image::tests::refuses_a_modified_image ... ok
+test image::tests::refuses_a_truncated_image ... ok
+test keys::tests::accepts_base64_signatures ... ok
+test keys::tests::one_key_signing_twice_counts_once ... ok
+test keys::tests::ignores_untrusted_invalid_and_undecodable_signatures ... ok
+test keys::tests::only_the_first_entry_for_a_key_id_counts ... ok
+test keys::tests::one_key_under_two_key_ids_counts_once ... ok
+test keys::tests::signature_over_other_bytes_does_not_count ... ok
+test keys::tests::junk_signatures_cost_one_attempt_per_key_id ... ok
+test metadata::tests::accepts_aktualizr_spelling ... ok
+test metadata::tests::accepts_only_the_two_known_type_spellings ... ok
+test metadata::tests::parses_a_root ... ok
+test metadata::tests::reads_uptane_custom_fields ... ok
+test metadata::tests::refuses_unknown_hash_algorithms ... ok
+test metadata::tests::refuses_unsupported_and_unsafe_delegations ... ok
+test keys::tests::threshold_zero_never_passes ... ok
+test metadata::tests::rejects_files_that_are_not_metadata ... ok
+test metadata::tests::rejects_floats_in_signed_data ... ok
+test metadata::tests::rejects_bad_roots ... ok
+test metadata::tests::snapshot_must_list_targets ... ok
+test metadata::tests::timestamp_must_carry_snapshot_hashes ... ok
+test metadata::tests::timestamp_must_list_snapshot ... ok
+test time::tests::display_outside_the_parse_range_falls_back_to_seconds ... ok
+test time::tests::display_round_trips ... ok
+test time::tests::orders_by_instant ... ok
+test time::tests::parses_epoch_and_known_instants ... ok
+test time::tests::rejects_every_other_form ... ok
+test keys::tests::unsupported_keys_never_count ... ok
+test keys::tests::two_of_three_distinct_keys_meet_threshold_two ... ok
+
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+
+== verification-fdab849a4190b16d
+
+running 74 tests
+test accepts::approves_an_image_both_repositories_signed ... ok
+test accepts::accepts_aktualizr_style_metadata ... ok
+test accepts::approves_one_image_per_ecu ... ok
+test accepts::a_missing_release_counter_counts_as_zero ... ok
+test accepts::director_with_no_images_must_name_this_vehicle ... ok
+test accepts::fetches_files_in_the_order_the_standard_gives ... ok
+test accepts::follows_a_delegation_to_a_supplier ... ok
+test accepts::follows_an_image_repository_root_rotation ... ok
+test accepts::forgets_old_snapshot_after_its_key_rotates ... ok
+test accepts::forgets_old_timestamp_after_its_key_rotates ... ok
+test accepts::offers_an_approved_image_again_until_it_is_installed ... ok
+test accepts::provisioned_root_must_sign_itself ... ok
+test accepts::moves_to_a_newer_release ... ok
+test accepts::reports_up_to_date_once_installed ... ok
+test endless_data::cuts_off_an_image_longer_than_its_metadata ... ok
+test endless_data::caps_root_rotations_per_cycle ... ok
+test endless_data::refuses_a_snapshot_longer_than_the_timestamp_says ... ok
+test accepts::rotates_root_keys_one_version_at_a_time ... ok
+test endless_data::refuses_an_oversized_timestamp ... ok
+test endless_data::refuses_targets_over_the_limit_when_the_snapshot_lists_no_length ... ok
+test endless_data::refuses_an_oversized_root ... ok
+test freeze::refuses_an_expired_director_timestamp ... ok
+test freeze::refuses_an_expired_image_root ... ok
+test freeze::refuses_an_expired_image_snapshot ... ok
+test freeze::refuses_an_expired_root_with_no_successor ... ok
+test endless_data::stops_a_delegation_loop ... ok
+test freeze::refuses_empty_director_metadata_for_another_vehicle ... ok
+test freeze::refuses_empty_director_metadata_that_names_no_vehicle ... ok
+test freeze::refuses_expired_director_targets ... ok
+test freeze::stored_metadata_expires_too ... ok
+test mismatch::a_delegation_for_other_hardware_does_not_apply ... ok
+test mismatch::a_non_terminating_delegation_lets_the_search_continue ... ok
+test mismatch::a_terminating_delegation_ends_the_search ... ok
+test mismatch::a_terminating_role_does_not_pass_the_search_to_its_own_delegations ... ok
+test mismatch::refuses_a_director_target_that_names_no_ecu ... ok
+test mismatch::refuses_a_director_that_delegates ... ok
+test mismatch::every_listed_image_is_cross_checked_not_only_new_ones ... ok
+test mismatch::refuses_a_director_with_even_an_empty_delegations_section ... ok
+test mismatch::refuses_an_ecu_that_is_not_in_this_vehicle ... ok
+test mismatch::refuses_an_image_for_the_wrong_hardware ... ok
+test mismatch::refuses_an_image_name_the_ecu_does_not_accept ... ok
+test mismatch::refuses_an_image_repository_entry_that_names_no_hardware ... ok
+test mismatch::refuses_an_image_the_image_repository_never_signed ... ok
+test mismatch::refuses_when_lengths_differ ... ok
+test mismatch::refuses_when_release_counters_differ ... ok
+test mismatch::refuses_when_the_director_names_other_bytes ... ok
+test mismatch::refuses_when_the_image_repository_approves_other_hardware ... ok
+test mix_and_match::refuses_a_delegated_role_the_snapshot_does_not_list ... ok
+test mix_and_match::refuses_a_file_of_one_role_served_as_another ... ok
+test mix_and_match::refuses_a_snapshot_the_timestamp_does_not_describe ... ok
+test mix_and_match::refuses_targets_of_a_version_the_snapshot_does_not_list ... ok
+test mix_and_match::refuses_targets_the_snapshot_hashes_do_not_describe ... ok
+test mix_and_match::refuses_two_images_for_one_ecu ... ok
+test rollback::director_metadata_verified_in_a_refused_cycle_stays_trusted ... ok
+test rollback::a_missing_release_counter_cannot_undercut_an_installed_one ... ok
+test rollback::refuses_a_new_snapshot_that_points_to_older_targets ... ok
+test rollback::refuses_a_new_timestamp_that_points_to_an_older_snapshot ... ok
+test rollback::refuses_a_root_that_skips_a_version ... ok
+test rollback::refuses_a_replayed_older_timestamp ... ok
+test rollback::refuses_a_snapshot_that_drops_a_delegated_role ... ok
+test rollback::refuses_an_image_older_than_the_installed_one ... ok
+test rollback::refuses_an_image_older_than_the_last_assignment ... ok
+test rollback::refuses_to_record_an_older_install ... ok
+test rollback::the_director_alone_cannot_raise_the_release_floor ... ok
+test signatures::refuses_a_root_its_own_new_keys_did_not_sign ... ok
+test rollback::the_release_floor_survives_an_empty_director_cycle ... ok
+test signatures::one_key_signing_twice_is_one_signature ... ok
+test signatures::refuses_a_root_signed_only_by_an_attacker ... ok
+test signatures::refuses_delegated_metadata_signed_by_the_wrong_key ... ok
+test signatures::refuses_director_targets_signed_by_an_attacker ... ok
+test signatures::refuses_image_bytes_the_metadata_does_not_describe ... ok
+test signatures::refuses_metadata_changed_after_signing ... ok
+test signatures::refuses_unsigned_image_targets ... ok
+test signatures::two_of_two_root_keys_are_needed_to_rotate ... ok
+
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.51s
+
