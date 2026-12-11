@@ -52,6 +52,10 @@ mac_address() {
 case "${1:-}" in
 image)
     mkdir -p "$vm_dir"
+    if [ -f "$vm_dir/local/options" ] && pgrep -f "mac=$(mac_address)" >/dev/null; then
+        echo "stop the VM first (scripts/vm.sh stop): it has the disk image open" >&2
+        exit 1
+    fi
     [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -C qnx-vm -f "$key"
     cp "$key.pub" "$vm_dir/ssh-ident.pub"
     run_mkqnximage "${image_options[@]}"
@@ -82,7 +86,10 @@ push)
     exec scp -q "${ssh_opts[@]}" "${@:1:$#-1}" "root@$vm_ip:$dest"
     ;;
 stop)
-    kill "$(cat "$vm_dir/output/qemu.pid")"
+    # By this VM's own MAC address, so another VM on the same host is never touched.
+    mac=$(mac_address)
+    [ -n "$mac" ] || { echo "no image built yet" >&2; exit 1; }
+    pkill -f "mac=$mac"
     ;;
 *)
     sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
