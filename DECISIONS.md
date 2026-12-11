@@ -173,3 +173,13 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **Where it departs from the deployment guide (RULEBOOK U8).** Every role has one key and a threshold of 1, and the Root keys live on the same host as the online keys, stored unencrypted in the demo's output folder. A carmaker keeps Root keys offline with a higher threshold. Keys come from `/dev/urandom` read directly (RULEBOOK S7), so `getrandom` stays out of the build (D10).
 
 **Why a separate crate from the core's test kit.** The core's tests keep their own small kit so that they never depend on the demo tooling they are meant to check. The two overlap by a few helpers (signing, target entries).
+
+## D21. The demo timeline: every step generated at once, played in order
+
+**Decision.** `keelson-repo demo` writes the vehicle's factory provisioning and ten numbered steps, each a complete Director and Image repository as a server would publish it at that point: the factory state, a genuine update to v2, six attacks (rollback, freeze, mix-and-match, endless data, a compromised Director, a tampered image on a mirror), a genuine but broken update to v3, and the fix, v4. A static web server serves whichever step the `live` link points at.
+
+**Why in order.** The vehicle remembers the newest metadata it trusted (D9), so each step is signed knowing what the car has seen before it. Played out of order, steps can be refused for a different reason than the one they demonstrate.
+
+**What each attack is allowed to use.** Only what a real attacker in that position could have: replays of files the repositories really signed (rollback, mix-and-match), files from a mirror (tampered image, endless data), and for the compromised Director, the Director's own keys. The freeze step is metadata whose expiry date has passed; it is generated with an expiry in the past to stand for an old file whose validity ran out.
+
+**Payloads.** The images are short shell scripts in `demo/dashboard/`, so anyone can read what each version does. The updater treats them as opaque bytes, exactly as it would a binary. The tampered v3 is cut to the same length as the real one, so only the hash check can catch it.

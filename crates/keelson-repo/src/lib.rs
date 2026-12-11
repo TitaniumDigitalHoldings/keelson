@@ -3,7 +3,7 @@
 //! Timestamp files of one repository, kept in memory and written to disk.
 //!
 //! This is demo tooling, not a production repository: every role has one
-//! key and the Root key is not kept offline (DECISIONS D22).
+//! key and the Root key is not kept offline (DECISIONS D20).
 
 #![forbid(unsafe_code)]
 // Tests may use unchecked arithmetic (RULEBOOK R2); library code may not.
