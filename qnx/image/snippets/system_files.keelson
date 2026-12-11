@@ -1,4 +1,10 @@
-# Keelson: the update agent (scripts/qnx-build.sh builds it) and the launcher
-# SLM runs the updatable service through.
+# Keelson: the update agent (scripts/qnx-build.sh builds it), the launcher SLM
+# runs the updatable service through, and the trust anchors and settings the
+# factory provisions (keelson-repo demo writes them). The agent can read the
+# anchors but never change them.
 [uid=0 gid=0 perms=0755] bin/keelsond=../../target/x86_64-pc-qnx/release/keelsond
 [uid=0 gid=0 perms=0755] bin/keelson-launch=../image/keelson-launch
+[uid=0 gid=0 dperms=0755 type=dir] etc/keelson
+[uid=0 gid=0 perms=0444] etc/keelson/config.json=../../target/demo/vehicle/config.json
+[uid=0 gid=0 perms=0444] etc/keelson/director-root.json=../../target/demo/vehicle/director-root.json
+[uid=0 gid=0 perms=0444] etc/keelson/image-root.json=../../target/demo/vehicle/image-root.json

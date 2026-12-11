@@ -3,12 +3,13 @@
  *
  *   cat /dev/ota              status: installed image, slot, trial, last event
  *   echo check > /dev/ota     run one Uptane update check (root only)
- *   echo healthy > /dev/ota   the service running the new image reports that
- *                             it started (the service's user ID only)
+ *   echo healthy slot-b > /dev/ota
+ *                             the service reports that it started, naming the
+ *                             slot it runs from (the service's user ID only)
  *
  * The update logic is Rust (crates/keelson-ffi); this file is the QNX side:
  * the path name, message handling, a one-second timer pulse that lets the
- * agent end a trial that missed its deadline, and giving up root once
+ * agent end a trial whose window has passed, and giving up root once
  * /dev/ota is attached (DECISIONS D24).
  *
  * Usage: keelsond -u uid -g gid -s service_uid:service_gid [-c config.json]
@@ -35,8 +36,9 @@
 static Keelson *agent;
 static uid_t service_uid;
 static iofunc_attr_t ota_attr;
-/* A snapshot of the status, taken when a reader starts at offset 0, so a
- * reader that reads in pieces sees one consistent text. */
+/* The status text, refreshed whenever a reader starts at offset 0. It is
+ * short, so a reader normally gets it whole in one read; two readers that
+ * interleave small reads could see a newer text part way through. */
 static char status_text[STATUS_MAX];
 static size_t status_len;
 
@@ -67,16 +69,17 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
     return _RESMGR_NPARTS(1);
 }
 
-/* The effective user ID of the client that sent the current message. */
+/* The effective user ID of the client that sent the current message. The
+ * information goes into a structure on the stack: nothing is allocated
+ * while a request is handled (RULEBOOK S10). */
 static int client_euid(resmgr_context_t *ctp, uid_t *euid)
 {
-    struct _client_info *info = NULL;
-    int rc = iofunc_client_info_ext(ctp, 0, &info, 0);
+    struct _client_info info;
+    int rc = ConnectClientInfo_r(ctp->info.scoid, &info, 0);
     if (rc != EOK) {
-        return rc;
+        return -rc;
     }
-    *euid = info->cred.euid;
-    iofunc_client_info_ext_free(&info);
+    *euid = info.cred.euid;
     return EOK;
 }
 
@@ -115,11 +118,11 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *ocb)
             return EPERM;
         }
         result = keelson_check(agent);
-    } else if (strcmp(command, "healthy") == 0) {
+    } else if (strncmp(command, "healthy ", strlen("healthy ")) == 0) {
         if (euid != service_uid) {
             return EPERM;
         }
-        result = keelson_healthy(agent);
+        result = keelson_healthy(agent, command + strlen("healthy "));
     } else {
         return EINVAL;
     }
@@ -136,8 +139,15 @@ static int on_tick(message_context_t *ctp, int code, unsigned flags, void *handl
     (void)code;
     (void)flags;
     (void)handle;
-    if (keelson_tick(agent) == 1) {
-        fprintf(stderr, "keelsond: the new image missed its deadline; rolled back\n");
+    switch (keelson_tick(agent)) {
+    case 1:
+        fprintf(stderr, "keelsond: the image on trial did not report healthy; rolled back\n");
+        break;
+    case -1:
+        fprintf(stderr, "keelsond: tick failed; the next tick tries again\n");
+        break;
+    default:
+        break;
     }
     return 0;
 }
@@ -164,8 +174,8 @@ static int start_ticks(dispatch_t *dpp)
 }
 
 /* Becomes uid:gid for good. The one power kept is to become the service's
- * account and no other, so the agent can end the service's processes and
- * SLM restarts the service from the new image (DECISIONS D25). Every ability
+ * account and no other, so the agent can signal the service's processes and
+ * the service's launcher starts the new image (DECISIONS D25). Every ability
  * of the root domain is then denied and locked. Called after /dev/ota is
  * attached, which is the only step that needs root. */
 static int drop_root(uid_t uid, gid_t gid, uid_t to_uid, gid_t to_gid)
@@ -226,7 +236,7 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-    const char *config = "/data/keelson/config.json";
+    const char *config = "/system/etc/keelson/config.json";
     long uid = 0, gid = 0, service = 0, service_gid = 0;
     int opt;
     while ((opt = getopt(argc, argv, "c:u:g:s:")) != -1) {
@@ -238,7 +248,9 @@ int main(int argc, char **argv)
         default: usage();
         }
     }
-    if (uid == 0 || gid == 0 || service == 0) {
+    /* The service must not share the agent's account, or it could write the
+     * agent's state. */
+    if (uid == 0 || gid == 0 || service == 0 || service == uid || service_gid == gid) {
         usage();
     }
     service_uid = (uid_t)service;

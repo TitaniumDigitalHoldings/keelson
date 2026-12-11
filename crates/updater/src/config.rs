@@ -80,7 +80,11 @@ impl Config {
                     .map(|item| item.as_str().map(str::to_owned))
                     .collect::<Option<Vec<_>>>()
             })
-            .ok_or_else(|| ConfigError("\"image_patterns\" must be a list of strings".into()))?;
+            .filter(|patterns| !patterns.is_empty())
+            .ok_or_else(|| {
+                // An empty list would let the ECU accept any filename.
+                ConfigError("\"image_patterns\" must be a non-empty list of strings".into())
+            })?;
         let ecu = text("ecu")?;
         let hardware_id = text("hardware_id")?;
         Ok(Self {

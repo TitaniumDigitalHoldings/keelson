@@ -7,6 +7,7 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Instant;
 
 use uptane_core::{
     ApprovedImage, Client, Error, FetchError, Fetcher, MetadataFile, Outcome, RepositoryKind,
@@ -16,7 +17,7 @@ use uptane_core::{
 use crate::config::Config;
 use crate::http::{Endpoint, HttpError};
 use crate::slots::{Slots, WriteError};
-use crate::state::{Image, State, StateError, Trial};
+use crate::state::{self, Image, State, StateError};
 
 /// Restarts the service that runs the installed image.
 pub trait Services {
@@ -24,15 +25,15 @@ pub trait Services {
     ///
     /// # Errors
     ///
-    /// Any failure to stop the running service.
+    /// Any failure to signal the running service.
     fn restart(&mut self) -> io::Result<()>;
 }
 
 /// The service's own account. Restarting sends SIGHUP to every process of
-/// that account, as that account: the image running now ends, and the
-/// service's launcher, which SLM keeps running, starts the image `current`
-/// points at (DECISIONS D25). The agent never needs root for this, and can
-/// signal no other account.
+/// that account, as that account: the service's launcher, which SLM keeps
+/// running, stops the image it runs and starts the one `current` points at
+/// (DECISIONS D25). The agent never needs root for this, and can signal no
+/// other account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceAccount {
     /// The service's user ID (a C `int`, as QNX's `uid_t` is signed).
@@ -83,10 +84,11 @@ pub enum Event {
     TrialRunning(String),
     /// The image on trial reported healthy and is now the installed image.
     Confirmed(String),
-    /// The image on trial missed its deadline; the previous image runs again.
+    /// The image on trial did not report healthy in time; the installed
+    /// image runs again.
     RolledBack(String),
-    /// A health report arrived with no trial running.
-    NoTrial,
+    /// A health report that confirms nothing, and why.
+    HealthIgnored(String),
 }
 
 impl fmt::Display for Event {
@@ -111,9 +113,9 @@ impl fmt::Display for Event {
             Self::Confirmed(name) => write!(f, "{name} reported healthy and is now installed"),
             Self::RolledBack(name) => write!(
                 f,
-                "ROLLED BACK: {name} did not report healthy in time; the previous image runs again"
+                "ROLLED BACK: {name} did not report healthy in time; the installed image runs again"
             ),
-            Self::NoTrial => f.write_str("health report ignored: no image is on trial"),
+            Self::HealthIgnored(reason) => write!(f, "health report ignored: {reason}"),
         }
     }
 }
@@ -162,37 +164,46 @@ pub struct Updater<S: Services> {
     director: Endpoint,
     image: Endpoint,
     services: S,
+    /// When the running trial ends, on the monotonic clock. Set by the first
+    /// tick after the switch, so download time never counts against the
+    /// image, and set afresh after a restart.
+    trial_ends: Option<Instant>,
 }
 
 impl<S: Services> Updater<S> {
-    /// Opens the agent from its configuration: the provisioned Root
-    /// metadata, and the state the factory or the last run left.
+    /// Opens the agent: the state the factory or the last run left, the
+    /// verified metadata saved by the last run or else the factory Root
+    /// files, and `current` brought into line with the state.
     ///
     /// # Errors
     ///
     /// [`AgentError::Provisioning`] if a file is missing or invalid.
     pub fn open(config: Config, services: S) -> Result<Self, AgentError> {
-        let read = |path: &PathBuf| {
-            std::fs::read(path)
-                .map_err(|e| AgentError::Provisioning(format!("{}: {e}", path.display())))
-        };
-        let director_root = read(&config.director_root)?;
-        let image_root = read(&config.image_root)?;
         let state = State::load(&config.state_dir.join("state.json"))?;
-
         let mut vehicle = Vehicle::new(&config.vehicle);
         let installed = state.installed.as_ref().map(Image::to_installed);
         vehicle.add_ecu(config.ecu.clone(), config.hardware_id.clone(), installed);
         let patterns: Vec<&str> = config.image_patterns.iter().map(String::as_str).collect();
         vehicle.allow_images(&config.ecu, &patterns);
-        let client = Client::new(&director_root, &image_root, vehicle)
-            .map_err(|e| AgentError::Provisioning(e.to_string()))?;
 
+        let provisioning = |e: Error| AgentError::Provisioning(e.to_string());
+        let client = match state::load_trusted(&config.state_dir.join("trusted.json"))? {
+            Some(saved) => Client::restore(&saved, vehicle).map_err(provisioning)?,
+            None => {
+                let read = |path: &PathBuf| {
+                    std::fs::read(path)
+                        .map_err(|e| AgentError::Provisioning(format!("{}: {e}", path.display())))
+                };
+                let director_root = read(&config.director_root)?;
+                let image_root = read(&config.image_root)?;
+                Client::new(&director_root, &image_root, vehicle).map_err(provisioning)?
+            }
+        };
         let endpoint = |url: &str| {
             Endpoint::parse(url, config.timeout)
                 .map_err(|e| AgentError::Provisioning(e.to_string()))
         };
-        Ok(Self {
+        let updater = Self {
             director: endpoint(&config.director_url)?,
             image: endpoint(&config.image_url)?,
             slots: Slots::new(&config.state_dir),
@@ -200,7 +211,11 @@ impl<S: Services> Updater<S> {
             state,
             config,
             services,
-        })
+            trial_ends: None,
+        };
+        // The service starts after the agent, so it will run what the link says.
+        updater.align_link()?;
+        Ok(updater)
     }
 
     /// The agent's persisted state.
@@ -216,7 +231,7 @@ impl<S: Services> Updater<S> {
     pub fn check(&mut self, system_now: i64) -> Result<Event, AgentError> {
         let now = self.trusted_now(system_now);
         if let Some(trial) = &self.state.trial {
-            return Ok(Event::TrialRunning(trial.image.filename.clone()));
+            return Ok(Event::TrialRunning(trial.filename.clone()));
         }
         let mut fetcher = Repositories {
             director: &self.director,
@@ -228,14 +243,14 @@ impl<S: Services> Updater<S> {
         {
             Ok(Outcome::UpToDate) => Event::UpToDate,
             Ok(Outcome::Install(images)) => match images.first() {
-                Some(image) => self.install(image, now)?,
+                Some(image) => self.install(image)?,
                 None => Event::UpToDate,
             },
             Err(Error::Fetch { file, reason }) => Event::Unreachable(format!("{file}: {reason}")),
             Err(error) => Event::Refused(error),
         };
         // The trial is saved before `current` switches: after a crash in
-        // between, the trial times out and switches back, which is safe.
+        // between, the next start completes the switch (`align_link`).
         self.record(&event)?;
         if matches!(event, Event::Installed(_)) {
             self.slots.activate(self.state.active)?;
@@ -244,23 +259,35 @@ impl<S: Services> Updater<S> {
         Ok(event)
     }
 
-    /// Takes a health report from the service running the image.
+    /// Takes a health report from the service, which names the slot it was
+    /// started from. Only the image on trial, running from its own slot, can
+    /// confirm itself; a report from the previous image confirms nothing.
     ///
     /// # Errors
     ///
-    /// [`AgentError::Io`] if the state cannot be saved.
-    pub fn healthy(&mut self) -> Result<Event, AgentError> {
-        let Some(trial) = self.state.trial.take() else {
-            return Ok(Event::NoTrial);
+    /// [`AgentError::Io`] if the state cannot be saved or the link read.
+    pub fn healthy(&mut self, slot: &str) -> Result<Event, AgentError> {
+        let Some(trial) = self.state.trial.clone() else {
+            return Ok(Event::HealthIgnored("no image is on trial".to_owned()));
         };
+        let active = self.state.active;
+        if slot != active.file_name() || self.slots.linked()? != Some(active) {
+            return Ok(Event::HealthIgnored(format!(
+                "the report came from {}, but {} is on trial in {}",
+                printable(slot),
+                trial.filename,
+                active.file_name()
+            )));
+        }
         let event = match self
             .client
-            .record_installed_image(&self.config.ecu, trial.image.to_installed())
+            .record_installed_image(&self.config.ecu, trial.to_installed())
         {
             Ok(()) => {
-                let name = trial.image.filename.clone();
-                self.state.installed = Some(trial.image);
-                Event::Confirmed(name)
+                self.state.trial = None;
+                self.state.installed = Some(trial.clone());
+                self.trial_ends = None;
+                Event::Confirmed(trial.filename)
             }
             Err(error) => Event::Refused(error),
         };
@@ -268,44 +295,61 @@ impl<S: Services> Updater<S> {
         Ok(event)
     }
 
-    /// Ends a trial whose deadline has passed by switching back to the
-    /// previous image. Call it periodically; it does nothing otherwise.
+    /// Call about once a second with the monotonic time. It points `current`
+    /// back where the state says if they differ, starts the window of a new
+    /// trial, and ends a trial whose window has passed by switching back to
+    /// the installed image.
     ///
     /// # Errors
     ///
-    /// [`AgentError::Io`] if the slot or the state cannot be switched.
-    pub fn tick(&mut self, system_now: i64) -> Result<Option<Event>, AgentError> {
-        let now = self.trusted_now(system_now);
-        match &self.state.trial {
-            Some(trial) if now >= trial.deadline => {}
-            _ => return Ok(None),
+    /// [`AgentError::Io`] if the state or the link cannot be written; the
+    /// next tick tries again.
+    pub fn tick(&mut self, now: Instant) -> Result<Option<Event>, AgentError> {
+        if self.align_link()? {
+            self.restart_service()?;
         }
-        let Some(trial) = self.state.trial.take() else {
+        let Some(trial) = &self.state.trial else {
+            self.trial_ends = None;
             return Ok(None);
         };
-        let previous = self.state.active.other();
-        self.slots.activate(previous)?;
-        self.state.active = previous;
-        self.state.installed = trial.previous;
-        self.state.failed.push(trial.image.digest());
-        let event = Event::RolledBack(trial.image.filename);
-        self.record(&event)?;
+        match self.trial_ends {
+            None => {
+                self.trial_ends = now.checked_add(self.config.trial);
+                return Ok(None);
+            }
+            Some(end) if now < end => return Ok(None),
+            Some(_) => {}
+        }
+        let event = Event::RolledBack(trial.filename.clone());
+        let mut next = self.state.clone();
+        next.failed.push(trial.digest());
+        next.trial = None;
+        next.active = self.state.active.other();
+        next.last_event = printable(&event.to_string());
+        self.save_state(&next)?;
+        self.state = next;
+        self.trial_ends = None;
+        self.slots.activate(self.state.active)?;
         self.restart_service()?;
         Ok(Some(event))
     }
 
-    /// A plain-text status for people and tools.
+    /// A plain-text status for people and tools. Every value that came from
+    /// outside is shown with control characters replaced, so it cannot add
+    /// lines of its own.
     pub fn status(&self) -> String {
         let installed = self.state.installed.as_ref().map_or_else(
             || "nothing".to_owned(),
-            |image| format!("{} (release {})", image.filename, image.release_counter),
+            |image| {
+                format!(
+                    "{} (release {})",
+                    printable(&image.filename),
+                    image.release_counter
+                )
+            },
         );
         let trial = self.state.trial.as_ref().map_or_else(String::new, |trial| {
-            format!(
-                "on trial: {} until {}\n",
-                trial.image.filename,
-                UtcTime::from_unix_seconds(trial.deadline)
-            )
+            format!("on trial: {}\n", printable(&trial.filename))
         });
         format!(
             "vehicle: {}\necu: {} ({})\ninstalled: {installed}\nslot: {}\n{trial}last: {}\n",
@@ -317,9 +361,8 @@ impl<S: Services> Updater<S> {
         )
     }
 
-    /// Downloads an approved image into the free slot, switches to it and
-    /// starts its trial.
-    fn install(&mut self, approved: &ApprovedImage, now: i64) -> Result<Event, AgentError> {
+    /// Downloads an approved image into the free slot and puts it on trial.
+    fn install(&mut self, approved: &ApprovedImage) -> Result<Event, AgentError> {
         let image = Image::approved(approved);
         if self.state.failed.contains(&image.digest()) {
             return Ok(Event::AlreadyFailed(image.filename));
@@ -335,20 +378,41 @@ impl<S: Services> Updater<S> {
         };
         match self.slots.write(free, &mut download, approved.verifier()) {
             Ok(()) => {}
+            // Fewer bytes than signed: the download broke off, not an attack.
+            Err(WriteError::Refused(Error::ImageLength {
+                expected, received, ..
+            })) if received < expected => {
+                return Ok(Event::Unreachable(format!(
+                    "{}: the download ended after {received} of {expected} bytes",
+                    image.filename
+                )))
+            }
             Err(WriteError::Refused(error)) => return Ok(Event::Refused(error)),
             Err(WriteError::Io(error)) => {
                 return Ok(Event::Unreachable(format!("{}: {error}", image.filename)))
             }
         }
-        self.state.active = free;
         let name = image.filename.clone();
-        self.state.trial = Some(Trial {
-            deadline: now
-                .saturating_add(i64::try_from(self.config.trial.as_secs()).unwrap_or(i64::MAX)),
-            previous: self.state.installed.take(),
-            image,
-        });
+        self.state.active = free;
+        self.state.trial = Some(image);
+        self.trial_ends = None;
         Ok(Event::Installed(name))
+    }
+
+    /// Points `current` at the slot the state names, if it points elsewhere.
+    /// The state is saved before every switch, so it is the one to follow.
+    /// Returns whether the link changed.
+    fn align_link(&self) -> Result<bool, AgentError> {
+        let linked = match self.slots.linked() {
+            Ok(linked) => linked,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        if linked == Some(self.state.active) {
+            return Ok(false);
+        }
+        self.slots.activate(self.state.active)?;
+        Ok(true)
     }
 
     /// The time to check against: the system clock, but never earlier than
@@ -360,24 +424,34 @@ impl<S: Services> Updater<S> {
     }
 
     fn record(&mut self, event: &Event) -> Result<(), AgentError> {
-        self.state.last_event = event.to_string();
-        self.save()
+        self.state.last_event = printable(&event.to_string());
+        self.save_state(&self.state)
     }
 
-    fn save(&self) -> Result<(), AgentError> {
-        Ok(self.state.save(&self.config.state_dir.join("state.json"))?)
+    /// Saves `state` and the client's verified metadata.
+    fn save_state(&self, state: &State) -> Result<(), AgentError> {
+        let dir = &self.config.state_dir;
+        state::save_trusted(&dir.join("trusted.json"), &self.client.saved_state())?;
+        Ok(state.save(&dir.join("state.json"))?)
     }
 
-    /// Asks the service manager to restart the image's service. A failure is
-    /// noted but not fatal: if the new image never runs, its trial times out
-    /// and the previous image comes back.
+    /// Restarts the service so it runs what `current` points at. A failure
+    /// is noted but not fatal: if the new image never runs, it never reports
+    /// healthy from its slot, and its trial ends with a rollback.
     fn restart_service(&mut self) -> Result<(), AgentError> {
         if let Err(error) = self.services.restart() {
             self.state.last_event = format!("{}; restart failed: {error}", self.state.last_event);
-            self.save()?;
+            self.save_state(&self.state)?;
         }
         Ok(())
     }
+}
+
+/// `text` with every control character replaced by `?`.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 /// The two repositories over HTTP, as the core's [`Fetcher`].
@@ -409,5 +483,15 @@ impl Fetcher for Repositories<'_> {
             Err(HttpError::NotFound) => Err(FetchError::NotFound),
             Err(error) => Err(FetchError::Failed(error.to_string())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::printable;
+
+    #[test]
+    fn control_characters_cannot_add_lines_to_the_status() {
+        assert_eq!(printable("a\nslot: b\r\x1b[2J"), "a?slot: b??[2J");
     }
 }

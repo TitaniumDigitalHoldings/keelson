@@ -52,6 +52,7 @@ impl Slots {
 
     /// Streams `download` into `slot`, checking it with `verifier`. The slot
     /// file is replaced only if every byte matched; it is made executable.
+    /// A partial download is always deleted.
     ///
     /// # Errors
     ///
@@ -61,35 +62,55 @@ impl Slots {
         &self,
         slot: Slot,
         download: &mut dyn Read,
-        mut verifier: ImageVerifier,
+        verifier: ImageVerifier,
     ) -> Result<(), WriteError> {
         let path = self.dir.join(slot.file_name());
         let temporary = path.with_extension("download");
-        let mut file = File::create(&temporary)?;
-        let mut buffer = [0_u8; 16 * 1024];
-        let checked = loop {
-            let count = download.read(&mut buffer)?;
-            let Some(chunk) = buffer.get(..count) else {
-                break Err(WriteError::Io(io::ErrorKind::InvalidData.into()));
-            };
-            if chunk.is_empty() {
-                break verifier.finish().map_err(WriteError::Refused);
-            }
-            if let Err(error) = verifier.update(chunk) {
-                break Err(WriteError::Refused(error));
-            }
-            file.write_all(chunk)?;
-        };
-        if let Err(error) = checked {
-            drop(file);
-            fs::remove_file(&temporary)?;
-            return Err(error);
+        let result = Self::download_into(&temporary, download, verifier);
+        if result.is_err() {
+            // The download failed or was refused; the old slot file stays.
+            let _ = fs::remove_file(&temporary);
+            return result;
         }
-        file.set_permissions(Permissions::from_mode(0o755))?;
-        file.sync_all()?;
         fs::rename(&temporary, &path)?;
         files::sync_parent(&path)?;
         Ok(())
+    }
+
+    fn download_into(
+        temporary: &Path,
+        download: &mut dyn Read,
+        mut verifier: ImageVerifier,
+    ) -> Result<(), WriteError> {
+        let mut file = File::create(temporary)?;
+        let mut buffer = [0_u8; 16 * 1024];
+        loop {
+            let count = download.read(&mut buffer)?;
+            let Some(chunk) = buffer.get(..count) else {
+                return Err(WriteError::Io(io::ErrorKind::InvalidData.into()));
+            };
+            if chunk.is_empty() {
+                break;
+            }
+            verifier.update(chunk).map_err(WriteError::Refused)?;
+            file.write_all(chunk)?;
+        }
+        verifier.finish().map_err(WriteError::Refused)?;
+        file.set_permissions(Permissions::from_mode(0o755))?;
+        file.sync_all()?;
+        Ok(())
+    }
+
+    /// The slot `current` points at, or `None` if it points at neither.
+    ///
+    /// # Errors
+    ///
+    /// Any I/O error reading the link.
+    pub fn linked(&self) -> io::Result<Option<Slot>> {
+        let target = fs::read_link(self.current())?;
+        Ok([Slot::A, Slot::B]
+            .into_iter()
+            .find(|slot| target.as_os_str() == slot.file_name()))
     }
 
     /// Points `current` at `slot`, atomically and durably.

@@ -1,13 +1,42 @@
 #!/bin/sh
 # Keelson service launcher, part of the base system and never updated over
 # the air. SLM starts it as the service's account and restarts it if it ever
-# dies. It runs the image /data/keelson/current points at, and runs it again
-# whenever it ends: at once when the update agent sends SIGHUP to this
-# account (a new image was switched in), or after two seconds when the image
-# exits by itself, so a broken image cannot spin.
-trap 'restart=now' HUP
+# dies. It runs the image that /data/keelson/current points at, telling it
+# which slot it runs from in KEELSON_SLOT, and runs it again whenever it ends:
+# at once after a SIGHUP from the update agent (a new image was switched in),
+# or after two seconds when the image exits by itself, so a broken image
+# cannot spin (DECISIONS D25).
+
+child=
+killer=
+
+# Stop the running image: SIGTERM, then SIGKILL two seconds later in case it
+# ignores or handles SIGTERM. The image is waited for in the main loop.
+stop_image() {
+    restart=now
+    if [ -n "$child" ]; then
+        kill -s TERM "$child" 2>/dev/null
+        (sleep 2; kill -s KILL "$child" 2>/dev/null) &
+        killer=$!
+    fi
+}
+trap stop_image HUP
+
 while :; do
     restart=
-    /data/keelson/current
+    slot=$(readlink /data/keelson/current)
+    KEELSON_SLOT=$slot "/data/keelson/$slot" &
+    child=$!
+    # A trapped SIGHUP ends this wait early; the second wait collects the
+    # image once stop_image has ended it.
+    wait "$child"
+    wait "$child" 2>/dev/null
+    # The image is gone: cancel a pending SIGKILL before its process ID can
+    # belong to anything else.
+    if [ -n "$killer" ]; then
+        kill "$killer" 2>/dev/null
+        killer=
+    fi
+    child=
     [ "$restart" = now ] || sleep 2
 done

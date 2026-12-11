@@ -19,4 +19,4 @@ pub use agent::{AgentError, Event, ServiceAccount, Services, Updater};
 pub use config::{Config, ConfigError};
 pub use http::{Endpoint, HttpError};
 pub use slots::{Slots, WriteError};
-pub use state::{Image, Slot, State, StateError, Trial};
+pub use state::{Image, Slot, State, StateError};

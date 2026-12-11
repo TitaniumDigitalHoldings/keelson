@@ -16,6 +16,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
 use keelson_repo::{director_target, image_target, Key, Repository, RoleKeys};
@@ -233,6 +234,14 @@ fn reports_up_to_date_when_the_car_runs_what_the_director_assigns() {
     assert_eq!(car.restarts(), 0);
 }
 
+/// The first tick after a switch starts the trial window, as keelsond's
+/// timer does; returns when it started.
+fn start_trial(updater: &mut Updater<Restarts>) -> Instant {
+    let started = Instant::now();
+    assert!(updater.tick(started).unwrap().is_none());
+    started
+}
+
 #[test]
 fn installs_an_approved_image_and_keeps_it_once_healthy() {
     let mut car = Car::new("install");
@@ -248,7 +257,10 @@ fn installs_an_approved_image_and_keeps_it_once_healthy() {
     assert_eq!(updater.state().active, Slot::B);
     assert_eq!(car.restarts(), 1);
 
-    let event = updater.healthy().unwrap();
+    // The previous image, still reporting from its own slot, confirms nothing.
+    let event = updater.healthy("slot-a").unwrap();
+    assert!(matches!(event, Event::HealthIgnored(_)), "{event}");
+    let event = updater.healthy("slot-b").unwrap();
     assert!(matches!(event, Event::Confirmed(_)), "{event}");
     assert_eq!(installed_name(&car.state_dir), "dashboard-v2.img");
     assert!(matches!(updater.check(now()).unwrap(), Event::UpToDate));
@@ -261,8 +273,12 @@ fn rolls_back_an_image_that_never_reports_healthy_and_never_retries_it() {
     let mut updater = car.updater();
     assert!(matches!(updater.check(now()).unwrap(), Event::Installed(_)));
 
-    assert!(updater.tick(now() + 19).unwrap().is_none());
-    let event = updater.tick(now() + 20).unwrap();
+    let started = start_trial(&mut updater);
+    assert!(updater
+        .tick(started + Duration::from_secs(19))
+        .unwrap()
+        .is_none());
+    let event = updater.tick(started + Duration::from_secs(20)).unwrap();
     assert!(matches!(event, Some(Event::RolledBack(ref name)) if name == "dashboard-v3.img"));
     assert_eq!(car.running(), V1);
     assert_eq!(updater.state().active, Slot::A);
@@ -272,6 +288,22 @@ fn rolls_back_an_image_that_never_reports_healthy_and_never_retries_it() {
     let event = updater.check(now() + 30).unwrap();
     assert!(matches!(event, Event::AlreadyFailed(_)), "{event}");
     assert_eq!(car.running(), V1);
+}
+
+#[test]
+fn time_before_the_first_tick_does_not_count_against_the_trial() {
+    // However long the download and the queued ticks took, the window
+    // starts at the first tick after the switch.
+    let mut car = Car::new("window");
+    car.assign("dashboard-v2.img", V2, 2);
+    let mut updater = car.updater();
+    updater.check(now()).unwrap();
+    let late = Instant::now() + Duration::from_secs(3600);
+    assert!(updater.tick(late).unwrap().is_none());
+    assert!(updater
+        .tick(late + Duration::from_secs(19))
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -288,10 +320,83 @@ fn keeps_a_trial_across_a_restart_of_the_updater() {
         reopened.check(now() + 1).unwrap(),
         Event::TrialRunning(_)
     ));
-    assert!(matches!(reopened.healthy().unwrap(), Event::Confirmed(_)));
+    assert!(matches!(
+        reopened.healthy("slot-b").unwrap(),
+        Event::Confirmed(_)
+    ));
     assert!(matches!(
         reopened.check(now() + 2).unwrap(),
         Event::UpToDate
+    ));
+}
+
+#[test]
+fn a_rollback_after_a_power_loss_cannot_lower_the_release() {
+    let mut car = Car::new("power-loss");
+    let factory = car.director.clone();
+    car.assign("dashboard-v2.img", V2, 2);
+    let mut updater = car.updater();
+    updater.check(now()).unwrap();
+    updater.healthy("slot-b").unwrap();
+    car.assign("dashboard-v3.img", V3, 3);
+    assert!(matches!(updater.check(now()).unwrap(), Event::Installed(_)));
+    drop(updater);
+
+    // Power returns; v3 never reports healthy and is rolled back.
+    let mut updater = car.updater();
+    let started = start_trial(&mut updater);
+    let event = updater.tick(started + Duration::from_secs(20)).unwrap();
+    assert!(matches!(event, Some(Event::RolledBack(_))));
+    assert_eq!(car.running(), V2);
+
+    // Someone on the network replays the factory metadata, which assigns v1.
+    car.director = factory;
+    car.publish();
+    refused_as(updater.check(now() + 60).unwrap(), Attack::Rollback);
+    assert_eq!(car.running(), V2);
+    assert_eq!(installed_name(&car.state_dir), "dashboard-v2.img");
+}
+
+#[test]
+fn a_switch_cut_short_by_a_power_loss_is_completed_at_the_next_start() {
+    let mut car = Car::new("cut-short");
+    car.assign("dashboard-v2.img", V2, 2);
+    car.updater().check(now()).unwrap();
+    // The state was saved but the link never switched.
+    let current = car.state_dir.join("current");
+    fs::remove_file(&current).unwrap();
+    std::os::unix::fs::symlink("slot-a", &current).unwrap();
+
+    let mut updater = car.updater();
+    assert_eq!(car.running(), V2);
+    assert!(matches!(
+        updater.healthy("slot-b").unwrap(),
+        Event::Confirmed(_)
+    ));
+}
+
+#[test]
+fn a_switch_back_that_fails_is_retried_by_the_next_tick() {
+    let mut car = Car::new("retry");
+    car.assign("dashboard-v3.img", V3, 3);
+    let mut updater = car.updater();
+    updater.check(now()).unwrap();
+    let started = start_trial(&mut updater);
+    // Something in the way of the new link makes the switch fail once.
+    let blocker = car.state_dir.join("current.new");
+    fs::create_dir(&blocker).unwrap();
+    assert!(updater.tick(started + Duration::from_secs(20)).is_err());
+    assert!(updater.tick(started + Duration::from_secs(21)).is_err());
+    fs::remove_dir(&blocker).unwrap();
+
+    assert!(updater
+        .tick(started + Duration::from_secs(22))
+        .unwrap()
+        .is_none());
+    assert_eq!(car.running(), V1);
+    assert!(matches!(
+        updater.check(now()).unwrap(),
+        Event::AlreadyFailed(_)
     ));
 }
 
@@ -302,11 +407,13 @@ fn refuses_replayed_older_metadata_over_http() {
     car.assign("dashboard-v2.img", V2, 2);
     let mut updater = car.updater();
     updater.check(now()).unwrap();
-    updater.healthy().unwrap();
+    updater.healthy("slot-b").unwrap();
 
     car.director = factory;
     car.publish();
     refused_as(updater.check(now()).unwrap(), Attack::Rollback);
+    // A restart does not reopen the door (DECISIONS D26).
+    refused_as(car.updater().check(now()).unwrap(), Attack::Rollback);
     assert_eq!(car.running(), V2);
 }
 
@@ -331,7 +438,18 @@ fn refuses_a_swapped_image_and_keeps_the_running_one() {
     );
     assert_eq!(car.running(), V1);
     assert!(!car.state_dir.join("slot-b").exists());
+    assert!(!car.state_dir.join("slot-b.download").exists());
     assert_eq!(car.restarts(), 0);
+}
+
+#[test]
+fn a_download_cut_short_is_not_called_an_attack() {
+    let mut car = Car::new("short");
+    car.assign("dashboard-v2.img", V2, 2);
+    car.serve_file("image/targets/dashboard-v2.img", V2[..10].to_vec());
+    let event = car.updater().check(now()).unwrap();
+    assert!(matches!(event, Event::Unreachable(_)), "{event}");
+    assert!(!car.state_dir.join("slot-b.download").exists());
 }
 
 #[test]
@@ -344,13 +462,16 @@ fn a_clock_set_back_cannot_revive_expired_metadata() {
         )
         .unwrap();
     car.publish();
-    let mut updater = car.updater();
     let after_expiry = UtcTime::parse("2026-12-16T00:00:00Z")
         .unwrap()
         .unix_seconds();
-    refused_as(updater.check(after_expiry).unwrap(), Attack::Freeze);
-    // Someone sets the clock back a week: the trusted time does not follow.
-    refused_as(updater.check(now() - 7 * 86_400).unwrap(), Attack::Freeze);
+    refused_as(car.updater().check(after_expiry).unwrap(), Attack::Freeze);
+    // After a restart, someone sets the clock back a week: the trusted time
+    // was saved and does not follow.
+    refused_as(
+        car.updater().check(now() - 7 * 86_400).unwrap(),
+        Attack::Freeze,
+    );
 }
 
 #[test]

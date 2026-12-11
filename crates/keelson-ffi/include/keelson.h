@@ -19,11 +19,12 @@ Keelson *keelson_open(const char *config_path, int service_uid, int service_gid,
 /* Runs one update check. 0: the check ran (see the status); -1: failure. */
 int keelson_check(Keelson *handle);
 
-/* Health report from the service that runs the installed image.
- * 0: handled; -1: failure. */
-int keelson_healthy(Keelson *handle);
+/* Health report from the service, naming the slot it was started from
+ * ("slot-a" or "slot-b"). 0: handled; -1: failure. */
+int keelson_healthy(Keelson *handle, const char *slot);
 
-/* Ends an expired trial. 1: rolled back; 0: nothing to do; -1: failure. */
+/* Call about once a second: keeps the current link where the state says
+ * and ends an expired trial. 1: rolled back; 0: nothing to do; -1: failure. */
 int keelson_tick(Keelson *handle);
 
 /* Writes the NUL-terminated status text into buf (len bytes, truncated to

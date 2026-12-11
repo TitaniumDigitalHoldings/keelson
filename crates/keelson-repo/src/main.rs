@@ -224,8 +224,9 @@ fn step(
     fs::write(dir.join("ABOUT"), format!("{about}\n"))
 }
 
-/// Writes what the factory puts in the car: the configuration, both Root
-/// files, the state, and dashboard v1 in slot A.
+/// Writes what the factory puts in the car: the configuration and both Root
+/// files (read-only, in /system/etc/keelson), and the state and dashboard v1
+/// in slot A (in the agent's state directory).
 fn provision(
     dir: &Path,
     director: &Repository,
@@ -236,6 +237,7 @@ fn provision(
 ) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(dir)?;
     let state_dir = "/data/keelson";
+    let anchors = "/system/etc/keelson";
     let config = json!({
         "vehicle": VEHICLE,
         "ecu": ECU,
@@ -243,8 +245,8 @@ fn provision(
         "image_patterns": ["dashboard-*.img"],
         "director_url": format!("{server}/director"),
         "image_url": format!("{server}/image"),
-        "director_root": format!("{state_dir}/director-root.json"),
-        "image_root": format!("{state_dir}/image-root.json"),
+        "director_root": format!("{anchors}/director-root.json"),
+        "image_root": format!("{anchors}/image-root.json"),
         "state_dir": state_dir,
         "timeout_seconds": 10,
         "trial_seconds": 20,

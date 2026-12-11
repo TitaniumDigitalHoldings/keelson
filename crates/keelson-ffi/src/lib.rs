@@ -11,7 +11,7 @@
 
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use updater::{Config, ServiceAccount, Updater};
 
@@ -83,24 +83,32 @@ pub unsafe extern "C" fn keelson_check(handle: *mut Keelson) -> c_int {
     status_code(keelson.updater.check(unix_now()).map(drop))
 }
 
-/// Takes a health report from the service running the installed image.
-/// Returns 0 when handled, -1 on failure or a null `handle`.
+/// Takes a health report from the service, naming the slot (`slot-a` or
+/// `slot-b`) it was started from. Returns 0 when handled (a report that
+/// confirms nothing is still handled; the status says why), -1 on failure
+/// or a null `handle` or `slot`.
 ///
 /// # Safety
 ///
-/// As for [`keelson_check`].
+/// As for [`keelson_check`]; `slot` must be null or a valid NUL-terminated
+/// string.
 #[no_mangle]
-pub unsafe extern "C" fn keelson_healthy(handle: *mut Keelson) -> c_int {
+pub unsafe extern "C" fn keelson_healthy(handle: *mut Keelson, slot: *const c_char) -> c_int {
     // SAFETY: the caller guarantees a live, unshared handle or null.
     let Some(keelson) = (unsafe { handle.as_mut() }) else {
         return -1;
     };
-    status_code(keelson.updater.healthy().map(drop))
+    if slot.is_null() {
+        return -1;
+    }
+    // SAFETY: checked non-null above; the caller guarantees NUL termination.
+    let slot = unsafe { CStr::from_ptr(slot) }.to_string_lossy();
+    status_code(keelson.updater.healthy(&slot).map(drop))
 }
 
-/// Ends a trial whose deadline has passed; call it about once a second.
-/// Returns 1 if it rolled back, 0 if there was nothing to do, -1 on
-/// failure or a null `handle`.
+/// Call about once a second: keeps `current` where the state says, and
+/// ends a trial whose window has passed. Returns 1 if it rolled back, 0 if
+/// there was nothing to do, -1 on failure or a null `handle`.
 ///
 /// # Safety
 ///
@@ -111,7 +119,7 @@ pub unsafe extern "C" fn keelson_tick(handle: *mut Keelson) -> c_int {
     let Some(keelson) = (unsafe { handle.as_mut() }) else {
         return -1;
     };
-    match keelson.updater.tick(unix_now()) {
+    match keelson.updater.tick(Instant::now()) {
         Ok(Some(_)) => 1,
         Ok(None) => 0,
         Err(_) => -1,
@@ -187,8 +195,9 @@ unsafe fn copy_out(text: &str, buf: *mut u8, len: usize) {
     }
     let count = text.len().min(room);
     // SAFETY: `count < len`, so `count` bytes plus the NUL at `buf + count`
-    // stay inside the caller's `len` bytes; `text` cannot overlap `buf`
-    // because it is borrowed immutably while `buf` is written.
+    // stay inside the caller's `len` bytes. Every caller passes a string this
+    // crate has just built (a status or an error message), so `text` cannot
+    // overlap the caller's buffer.
     unsafe {
         ptr::copy_nonoverlapping(text.as_ptr(), buf, count);
         buf.add(count).write(0);
@@ -241,7 +250,7 @@ mod tests {
         // SAFETY: every function documents null as an accepted handle.
         unsafe {
             assert_eq!(keelson_check(ptr::null_mut()), -1);
-            assert_eq!(keelson_healthy(ptr::null_mut()), -1);
+            assert_eq!(keelson_healthy(ptr::null_mut(), c"slot-a".as_ptr()), -1);
             assert_eq!(keelson_tick(ptr::null_mut()), -1);
             assert_eq!(
                 keelson_status(ptr::null(), buf.as_mut_ptr().cast(), buf.len()),

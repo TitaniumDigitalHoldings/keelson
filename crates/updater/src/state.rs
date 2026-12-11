@@ -1,11 +1,12 @@
 //! What the updater remembers across restarts, kept in `state.json`.
 
+use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::io;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
-use uptane_core::{ApprovedImage, HashAlgorithm, Hashes, InstalledImage};
+use uptane_core::{ApprovedImage, EcuSerial, HashAlgorithm, Hashes, InstalledImage, SavedState};
 
 use crate::files;
 
@@ -126,27 +127,18 @@ impl Image {
     }
 }
 
-/// A newly installed image on probation: it must report itself healthy
-/// before `deadline`, or the updater switches back to `previous`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Trial {
-    /// The image being tried, in the active slot.
-    pub image: Image,
-    /// What ran before, in the other slot.
-    pub previous: Option<Image>,
-    /// Unix time by which the image must report healthy.
-    pub deadline: i64,
-}
-
 /// Everything the updater keeps across restarts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
-    /// The slot the running image comes from.
+    /// The slot `current` must point at: the trial image's slot during a
+    /// trial, otherwise the installed image's. The link is brought into line
+    /// with this whenever they differ (DECISIONS D23).
     pub active: Slot,
-    /// The image confirmed healthy in the active slot, if any.
+    /// The last image that reported itself healthy, if any. A trial never
+    /// changes it; only a confirmed trial replaces it.
     pub installed: Option<Image>,
-    /// An image under trial, if any.
-    pub trial: Option<Trial>,
+    /// An image switched in and not yet confirmed, if any.
+    pub trial: Option<Image>,
     /// Digests of images that failed their trial; never installed again.
     pub failed: Vec<String>,
     /// The latest time the updater has trusted, in Unix seconds. The clock
@@ -210,11 +202,7 @@ impl State {
         json!({
             "active": self.active.to_string(),
             "installed": self.installed.as_ref().map(Image::to_json),
-            "trial": self.trial.as_ref().map(|trial| json!({
-                "image": trial.image.to_json(),
-                "previous": trial.previous.as_ref().map(Image::to_json),
-                "deadline": trial.deadline,
-            })),
+            "trial": self.trial.as_ref().map(Image::to_json),
             "failed": self.failed,
             "trusted_time": self.trusted_time,
             "last_event": self.last_event,
@@ -226,18 +214,10 @@ impl State {
             None | Some(Value::Null) => Some(None),
             Some(image) => Image::from_json(image).map(Some),
         };
-        let trial = match value.get("trial") {
-            None | Some(Value::Null) => None,
-            Some(trial) => Some(Trial {
-                image: Image::from_json(trial.get("image")?)?,
-                previous: optional_image(trial.get("previous"))?,
-                deadline: trial.get("deadline")?.as_i64()?,
-            }),
-        };
         Some(Self {
             active: Slot::parse(value.get("active")?.as_str()?)?,
             installed: optional_image(value.get("installed"))?,
-            trial,
+            trial: optional_image(value.get("trial"))?,
             failed: value
                 .get("failed")?
                 .as_array()?
@@ -248,6 +228,72 @@ impl State {
             last_event: value.get("last_event")?.as_str()?.to_owned(),
         })
     }
+}
+
+/// Reads the verified metadata saved by [`save_trusted`], or `None` if the
+/// file does not exist yet (a car that has not checked for updates).
+///
+/// # Errors
+///
+/// [`StateError`] if the file exists but cannot be read or is malformed.
+pub fn load_trusted(path: &Path) -> Result<Option<SavedState>, StateError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| StateError::Malformed)?;
+    let files = |name: &str| -> Option<BTreeMap<String, Vec<u8>>> {
+        value
+            .get(name)?
+            .as_object()?
+            .iter()
+            .map(|(file, bytes)| Some((file.clone(), unhex(bytes.as_str()?)?)))
+            .collect()
+    };
+    let release_floors = value
+        .get("release_floors")
+        .and_then(Value::as_object)
+        .and_then(|floors| {
+            floors
+                .iter()
+                .map(|(ecu, floor)| Some((EcuSerial::new(ecu)?, floor.as_u64()?)))
+                .collect()
+        });
+    match (files("director"), files("image"), release_floors) {
+        (Some(director), Some(image), Some(release_floors)) => Ok(Some(SavedState {
+            director,
+            image,
+            release_floors,
+        })),
+        _ => Err(StateError::Malformed),
+    }
+}
+
+/// Writes the client's verified metadata to `path` atomically (DECISIONS D26).
+///
+/// # Errors
+///
+/// Any I/O error; the previous file is then untouched.
+pub fn save_trusted(path: &Path, saved: &SavedState) -> Result<(), StateError> {
+    let files = |files: &BTreeMap<String, Vec<u8>>| -> Map<String, Value> {
+        files
+            .iter()
+            .map(|(name, bytes)| (name.clone(), json!(hex(bytes))))
+            .collect()
+    };
+    let floors: Map<String, Value> = saved
+        .release_floors
+        .iter()
+        .map(|(ecu, floor)| (ecu.as_str().to_owned(), json!(floor)))
+        .collect();
+    let value = json!({
+        "director": files(&saved.director),
+        "image": files(&saved.image),
+        "release_floors": floors,
+    });
+    files::write_atomically(path, value.to_string().as_bytes())?;
+    Ok(())
 }
 
 /// Lowercase hex.
@@ -289,17 +335,34 @@ mod tests {
         let state = State {
             active: Slot::B,
             installed: Some(image("dashboard-v2.img", 2)),
-            trial: Some(Trial {
-                image: image("dashboard-v3.img", 3),
-                previous: Some(image("dashboard-v2.img", 2)),
-                deadline: 1_797_000_000,
-            }),
+            trial: Some(image("dashboard-v3.img", 3)),
             failed: vec!["sha256:00".to_owned()],
             trusted_time: 1_796_999_000,
             last_event: "installed dashboard-v3.img".to_owned(),
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path).unwrap(), state);
+    }
+
+    #[test]
+    fn saved_metadata_survives_a_round_trip_and_may_be_absent() {
+        let dir = crate::testing::TempDir::new("trusted");
+        let path = dir.path().join("trusted.json");
+        assert_eq!(load_trusted(&path).unwrap(), None);
+        let mut saved = SavedState::default();
+        saved
+            .director
+            .insert("root.json".to_owned(), b"{\"signed\": 1}".to_vec());
+        saved
+            .image
+            .insert("timestamp.json".to_owned(), vec![0, 255]);
+        saved
+            .release_floors
+            .insert(EcuSerial::new("dash-01").unwrap(), 3);
+        save_trusted(&path, &saved).unwrap();
+        assert_eq!(load_trusted(&path).unwrap(), Some(saved));
+        std::fs::write(&path, br#"{"director": {}}"#).unwrap();
+        assert!(matches!(load_trusted(&path), Err(StateError::Malformed)));
     }
 
     #[test]
