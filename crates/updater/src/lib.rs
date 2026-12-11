@@ -9,10 +9,12 @@
 mod config;
 mod files;
 mod http;
+mod slots;
 mod state;
 #[cfg(test)]
 mod testing;
 
 pub use config::{Config, ConfigError};
 pub use http::{Endpoint, HttpError};
+pub use slots::{Slots, WriteError};
 pub use state::{Image, Slot, State, StateError, Trial};
