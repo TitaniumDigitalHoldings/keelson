@@ -1,0 +1,17 @@
+[package]
+name = "keelson-ffi"
+version = "0.1.0"
+description = "C interface to the Keelson update agent, for the QNX resource manager"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+updater = { path = "../updater" }
+
+[lints]
+workspace = true
