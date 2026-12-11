@@ -1,0 +1,273 @@
+/*
+ * keelsond: the Keelson update agent as a QNX resource manager at /dev/ota.
+ *
+ *   cat /dev/ota              status: installed image, slot, trial, last event
+ *   echo check > /dev/ota     run one Uptane update check (root only)
+ *   echo healthy > /dev/ota   the service running the new image reports that
+ *                             it started (the service's user ID only)
+ *
+ * The update logic is Rust (crates/keelson-ffi); this file is the QNX side:
+ * the path name, message handling, a one-second timer pulse that lets the
+ * agent end a trial that missed its deadline, and giving up root once
+ * /dev/ota is attached (DECISIONS D24).
+ *
+ * Usage: keelsond -u uid -g gid -s service_uid [-c config.json]
+ */
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+/* iofunc.h first: it sets the OCB type that dispatch.h and resmgr.h use. */
+#include <sys/iofunc.h>
+#include <sys/dispatch.h>
+#include <sys/neutrino.h>
+#include <sys/procmgr.h>
+
+#include "keelson.h"
+
+#define STATUS_MAX 2048
+#define COMMAND_MAX 32
+
+static Keelson *agent;
+static uid_t service_uid;
+static iofunc_attr_t ota_attr;
+/* A snapshot of the status, taken when a reader starts at offset 0, so a
+ * reader that reads in pieces sees one consistent text. */
+static char status_text[STATUS_MAX];
+static size_t status_len;
+
+static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
+{
+    int rc = iofunc_read_verify(ctp, msg, ocb, NULL);
+    if (rc != EOK) {
+        return rc;
+    }
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
+    if (ocb->offset == 0) {
+        size_t full = keelson_status(agent, status_text, sizeof status_text);
+        status_len = full < sizeof status_text ? full : sizeof status_text - 1;
+        ocb->attr->nbytes = status_len;
+    }
+    size_t offset = ocb->offset < 0 ? status_len : (size_t)ocb->offset;
+    size_t left = offset < status_len ? status_len - offset : 0;
+    size_t wanted = (size_t)_IO_READ_GET_NBYTES(msg);
+    size_t nbytes = wanted < left ? wanted : left;
+    _IO_SET_READ_NBYTES(ctp, nbytes);
+    if (nbytes == 0) {
+        return _RESMGR_NPARTS(0);
+    }
+    SETIOV(ctp->iov, status_text + offset, nbytes);
+    ocb->offset += (off_t)nbytes;
+    return _RESMGR_NPARTS(1);
+}
+
+/* The effective user ID of the client that sent the current message. */
+static int client_euid(resmgr_context_t *ctp, uid_t *euid)
+{
+    struct _client_info *info = NULL;
+    int rc = iofunc_client_info_ext(ctp, 0, &info, 0);
+    if (rc != EOK) {
+        return rc;
+    }
+    *euid = info->cred.euid;
+    iofunc_client_info_ext_free(&info);
+    return EOK;
+}
+
+static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *ocb)
+{
+    int rc = iofunc_write_verify(ctp, msg, ocb, NULL);
+    if (rc != EOK) {
+        return rc;
+    }
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
+    size_t nbytes = (size_t)_IO_WRITE_GET_NBYTES(msg);
+    size_t header = (size_t)ctp->offset + sizeof msg->i;
+    if ((size_t)ctp->info.srcmsglen < header || nbytes > (size_t)ctp->info.srcmsglen - header) {
+        return EBADMSG; /* claims more data than the message carries */
+    }
+    char command[COMMAND_MAX];
+    if (nbytes >= sizeof command) {
+        return EINVAL;
+    }
+    if (resmgr_msgget(ctp, command, nbytes, sizeof msg->i) != (ssize_t)nbytes) {
+        return EBADMSG;
+    }
+    command[nbytes] = '\0';
+    command[strcspn(command, "\r\n")] = '\0';
+
+    uid_t euid;
+    rc = client_euid(ctp, &euid);
+    if (rc != EOK) {
+        return rc;
+    }
+    int result;
+    if (strcmp(command, "check") == 0) {
+        if (euid != 0) {
+            return EPERM;
+        }
+        result = keelson_check(agent);
+    } else if (strcmp(command, "healthy") == 0) {
+        if (euid != service_uid) {
+            return EPERM;
+        }
+        result = keelson_healthy(agent);
+    } else {
+        return EINVAL;
+    }
+    if (result != 0) {
+        return EIO;
+    }
+    _IO_SET_WRITE_NBYTES(ctp, nbytes);
+    return _RESMGR_NPARTS(0);
+}
+
+static int on_tick(message_context_t *ctp, int code, unsigned flags, void *handle)
+{
+    (void)ctp;
+    (void)code;
+    (void)flags;
+    (void)handle;
+    if (keelson_tick(agent) == 1) {
+        fprintf(stderr, "keelsond: the new image missed its deadline; rolled back\n");
+    }
+    return 0;
+}
+
+/* Delivers a pulse to our own channel once a second. */
+static int start_ticks(dispatch_t *dpp)
+{
+    int code = pulse_attach(dpp, MSG_FLAG_ALLOC_PULSE, 0, on_tick, NULL);
+    if (code == -1) {
+        return -1;
+    }
+    int coid = message_connect(dpp, MSG_FLAG_SIDE_CHANNEL);
+    if (coid == -1) {
+        return -1;
+    }
+    struct sigevent event;
+    SIGEV_PULSE_INIT(&event, coid, SIGEV_PULSE_PRIO_INHERIT, code, 0);
+    timer_t timer;
+    if (timer_create(CLOCK_MONOTONIC, &event, &timer) == -1) {
+        return -1;
+    }
+    struct itimerspec period = {.it_value = {1, 0}, .it_interval = {1, 0}};
+    return timer_settime(timer, 0, &period, NULL);
+}
+
+/* Becomes uid:gid and gives up every ability a root process would have, for
+ * good. Called after /dev/ota is attached, which is the only step that needs
+ * root. */
+static int drop_root(uid_t uid, gid_t gid)
+{
+    if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {
+        return -1;
+    }
+    int rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
+    if (rc != EOK) {
+        errno = rc;
+        return -1;
+    }
+    return 0;
+}
+
+static int parse_id(const char *text, long *id)
+{
+    char *end;
+    errno = 0;
+    long value = strtol(text, &end, 10);
+    if (errno != 0 || end == text || *end != '\0' || value <= 0 || value > INT_MAX) {
+        return -1;
+    }
+    *id = value;
+    return 0;
+}
+
+static void usage(void)
+{
+    fprintf(stderr, "usage: keelsond -u uid -g gid -s service_uid [-c config.json]\n");
+    exit(EXIT_FAILURE);
+}
+
+int main(int argc, char **argv)
+{
+    const char *config = "/data/keelson/config.json";
+    long uid = 0, gid = 0, service = 0;
+    int opt;
+    while ((opt = getopt(argc, argv, "c:u:g:s:")) != -1) {
+        switch (opt) {
+        case 'c': config = optarg; break;
+        case 'u': if (parse_id(optarg, &uid) == -1) usage(); break;
+        case 'g': if (parse_id(optarg, &gid) == -1) usage(); break;
+        case 's': if (parse_id(optarg, &service) == -1) usage(); break;
+        default: usage();
+        }
+    }
+    if (uid == 0 || gid == 0 || service == 0) {
+        usage();
+    }
+    service_uid = (uid_t)service;
+
+    dispatch_t *dpp = dispatch_create();
+    if (dpp == NULL) {
+        perror("keelsond: dispatch_create");
+        return EXIT_FAILURE;
+    }
+    resmgr_connect_funcs_t connect_funcs;
+    resmgr_io_funcs_t io_funcs;
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
+    io_funcs.read = io_read;
+    io_funcs.write = io_write;
+    /* Anyone may read the status and write a command; io_write decides who
+     * may give which command. */
+    iofunc_attr_init(&ota_attr, S_IFNAM | 0666, NULL, NULL);
+    resmgr_attr_t resmgr_attr;
+    memset(&resmgr_attr, 0, sizeof resmgr_attr);
+    resmgr_attr.nparts_max = 1;
+    resmgr_attr.msg_max_size = 2048;
+    if (resmgr_attach(dpp, &resmgr_attr, "/dev/ota", _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &ota_attr) == -1) {
+        perror("keelsond: resmgr_attach /dev/ota");
+        return EXIT_FAILURE;
+    }
+    if (start_ticks(dpp) == -1) {
+        perror("keelsond: timer");
+        return EXIT_FAILURE;
+    }
+    if (drop_root((uid_t)uid, (gid_t)gid) == -1) {
+        perror("keelsond: dropping root");
+        return EXIT_FAILURE;
+    }
+
+    char error[256];
+    agent = keelson_open(config, error, sizeof error);
+    if (agent == NULL) {
+        fprintf(stderr, "keelsond: %s\n", error);
+        return EXIT_FAILURE;
+    }
+    fprintf(stderr, "keelsond: serving /dev/ota as uid %ld\n", uid);
+
+    dispatch_context_t *ctp = dispatch_context_alloc(dpp);
+    if (ctp == NULL) {
+        perror("keelsond: dispatch_context_alloc");
+        return EXIT_FAILURE;
+    }
+    for (;;) {
+        dispatch_context_t *ready = dispatch_block(ctp);
+        if (ready == NULL) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("keelsond: dispatch_block");
+            return EXIT_FAILURE;
+        }
+        ctp = ready;
+        dispatch_handler(ctp);
+    }
+}

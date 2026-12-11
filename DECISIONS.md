@@ -205,3 +205,15 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **Time.** The updater checks expiry against the system clock, but never against a time earlier than the latest it has trusted (`trusted_time` in the state), so setting the clock back cannot revive expired metadata (D6, tested).
 
 **Limits.** "Healthy" means the new software said so. A production system would add a functional self-test or a watchdog, report the failed image to the Director in its version manifest, and include power-state preconditions (UN R156 7.2.2.1.2).
+
+## D24. `/dev/ota`: a QNX resource manager in C over the Rust agent
+
+**Decision.** The agent runs on the car as `keelsond`, a QNX resource manager that owns the path `/dev/ota` (`qnx/keelsond/keelsond.c`, linked with the `keelson-ffi` static library). Reading `/dev/ota` gives the status; writing `check` runs an update check; writing `healthy` is the new image's health report. A timer delivers a pulse to keelsond's own channel once a second so the agent can end a trial whose deadline passed.
+
+**Why a resource manager.** It is QNX's native way to offer a service: any program or shell can use it with `open`, `read` and `write`, with no client library, and the request arrives as a QNX message that carries the sender's credentials. **Why C for this part.** The resource manager framework (`dispatch`, `iofunc`, `resmgr`) is a C API; binding it from Rust would mean unsafe code over a large surface. The C stays small and the update logic stays in safe Rust behind six functions (`unsafe` stays in one crate, RULEBOOK R1).
+
+**Who may do what.** keelsond reads the client's effective user ID from the message (`iofunc_client_info_ext`): only root may ask for a check, and only the service's own user ID may report health. Anyone may read the status.
+
+**Least privilege.** keelsond starts as root only because attaching a path name needs it. Right after `resmgr_attach` and the timer, it drops supplementary groups, switches to the service account's user and group, and denies and locks every ability of the root domain with `procmgr_ability`, so it cannot regain them even through a setuid program. It then opens the agent, reads its state and reaches the network as an ordinary user.
+
+**Tradeoff.** keelsond is single-threaded: while a check runs, other requests to `/dev/ota` wait, for at most the HTTP deadline (D22). The status a reader sees is a snapshot taken when it starts reading at offset 0.
