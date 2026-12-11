@@ -1,0 +1,27 @@
+#!/bin/bash
+# Play every step of the demo in order on a freshly built car (scripts/vm.sh image, then run),
+# with demo/serve.sh running. After each install it waits for the trial to end, then shows
+# what runs. The whole session goes to results/qnx-demo-timeline.log.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo"
+car() { scripts/vm.sh ssh "$@"; }
+
+{
+    echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' (uncommitted changes)')"
+    echo "target: $(car uname -a)"
+    for step in $(ls target/demo/www | grep -v '^live$'); do
+        echo
+        demo/run-step.sh "$step"
+        for _ in $(seq 1 40); do
+            car 'grep -q "^on trial" /dev/ota' || break
+            sleep 1
+        done
+        echo "-- after the trial: $(car 'grep ^last /dev/ota')"
+        echo "-- current -> $(car readlink /data/keelson/current); the service says: $(car tail -n 1 /data/dashboard/dashboard.log)"
+    done
+    echo
+    echo "== SLM's view of the service"
+    car slog2info | grep -E "Component 'dashboard'" | grep -E "START|died|DEATH|restart" | tail -n 12
+} 2>&1 | tee results/qnx-demo-timeline.log
