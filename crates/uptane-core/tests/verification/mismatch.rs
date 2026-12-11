@@ -4,11 +4,12 @@
 //! anything.
 
 use serde_json::json;
-use uptane_core::{Attack, Error, Outcome};
+use uptane_core::{Attack, Client, Error, Outcome};
 
 use crate::kit::{
-    client_for, director_target, ecu, hardware, image_target, now, refused, scenario, sign, Key,
-    Server, BRAKE_ECU, BRAKE_HW, BRAKE_V5, DASH_ECU, DASH_HW, DASH_V2, DASH_V3, EXPIRES,
+    client_for, director_target, ecu, hardware, image_target, now, refused, scenario, sign,
+    vehicle, Key, Server, BRAKE_ECU, BRAKE_HW, BRAKE_V5, DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
+    EXPIRES,
 };
 
 fn mismatch_reason(error: &Error) -> &str {
@@ -273,4 +274,38 @@ fn a_terminating_role_does_not_pass_the_search_to_its_own_delegations() {
     assert!(!server
         .requests
         .contains(&"Image sub-supplier.json".to_owned()));
+}
+
+#[test]
+fn refuses_an_image_name_the_ecu_does_not_accept() {
+    // Both repositories sign a dashboard-hardware image, but this ECU is
+    // configured to take only dashboard service images (5.4.3.4 step 4).
+    let (mut server, _) = scenario();
+    let mut vehicle = vehicle();
+    assert!(vehicle.allow_images(&ecu(DASH_ECU), &["dashboard-*.img"]));
+    let mut client = Client::new(
+        &server.director.initial_root(),
+        &server.image.initial_root(),
+        vehicle,
+    )
+    .unwrap();
+    assert!(matches!(
+        client.update(&mut server, now()),
+        Ok(Outcome::Install(_))
+    ));
+    server
+        .image
+        .publish(json!({"diagnostics.img": image_target(DASH_V3, DASH_HW, 3)}));
+    server
+        .director
+        .publish(json!({"diagnostics.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::ImageNotAllowed {
+            ecu: ecu(DASH_ECU),
+            filename: "diagnostics.img".to_owned(),
+        }
+    );
+    assert_eq!(error.attack(), Some(Attack::ArbitrarySoftware));
 }

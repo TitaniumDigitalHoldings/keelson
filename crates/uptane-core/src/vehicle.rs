@@ -45,6 +45,7 @@ impl InstalledImage {
 struct Ecu {
     hardware_id: HardwareId,
     installed: Option<InstalledImage>,
+    image_patterns: Vec<String>,
 }
 
 /// A vehicle's identity and its ECUs.
@@ -75,6 +76,7 @@ impl Vehicle {
             Ecu {
                 hardware_id,
                 installed,
+                image_patterns: Vec::new(),
             },
         );
     }
@@ -92,6 +94,27 @@ impl Vehicle {
     /// The image ECU `serial` runs, if known.
     pub fn installed(&self, serial: &EcuSerial) -> Option<&InstalledImage> {
         self.ecus.get(serial).and_then(|ecu| ecu.installed.as_ref())
+    }
+
+    /// Limits the image filenames ECU `serial` accepts to those matching one
+    /// of `patterns` (`*` and `?` as in delegation paths), for Uptane
+    /// 5.4.3.4 step 4. An ECU without patterns accepts any filename.
+    /// Returns `false` if the vehicle has no such ECU.
+    pub fn allow_images(&mut self, serial: &EcuSerial, patterns: &[&str]) -> bool {
+        match self.ecus.get_mut(serial) {
+            Some(ecu) => {
+                ecu.image_patterns = patterns.iter().map(|p| (*p).to_owned()).collect();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The filename patterns ECU `serial` accepts; empty means any.
+    pub(crate) fn image_patterns(&self, serial: &EcuSerial) -> &[String] {
+        self.ecus
+            .get(serial)
+            .map_or(&[], |ecu| ecu.image_patterns.as_slice())
     }
 
     /// Records that ECU `serial` now runs `image`. Returns `false` if the

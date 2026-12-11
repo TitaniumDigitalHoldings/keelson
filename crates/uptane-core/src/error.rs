@@ -154,6 +154,13 @@ pub enum Error {
         /// The hardware the metadata names.
         received: HardwareId,
     },
+    /// The ECU is configured not to accept an image with this filename.
+    ImageNotAllowed {
+        /// The ECU.
+        ecu: EcuSerial,
+        /// The image filename.
+        filename: String,
+    },
     /// An image's release counter is lower than the installed image's.
     ReleaseCounterRollback {
         /// The ECU.
@@ -213,6 +220,7 @@ impl Error {
             | Self::DirectorDelegates
             | Self::UnknownEcu { .. }
             | Self::HardwareMismatch { .. }
+            | Self::ImageNotAllowed { .. }
             | Self::ImageNotFound { .. }
             | Self::RepositoryMismatch { .. }
             | Self::ImageLength { .. }
@@ -286,6 +294,9 @@ impl Error {
                 f,
                 "image for ECU {ecu} is built for hardware {received}, but the ECU is {expected}"
             ),
+            Self::ImageNotAllowed { ecu, filename } => {
+                write!(f, "ECU {ecu} does not accept an image named {filename}")
+            }
             Self::ReleaseCounterRollback {
                 ecu,
                 installed,

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::delegation::path_matches;
 use crate::error::Error;
 use crate::ids::{EcuSerial, HardwareId};
 use crate::metadata::{Target, Targets};
@@ -64,6 +65,14 @@ pub(crate) fn assignments(
                     ecu: ecu.clone(),
                     expected: expected.clone(),
                     received: hardware_id.clone(),
+                });
+            }
+            // 5.4.3.4 step 4: the filename is valid for this ECU.
+            let patterns = vehicle.image_patterns(ecu);
+            if !patterns.is_empty() && !patterns.iter().any(|p| path_matches(p, filename)) {
+                return Err(Error::ImageNotAllowed {
+                    ecu: ecu.clone(),
+                    filename: filename.clone(),
                 });
             }
             assigned.push(Assignment {
