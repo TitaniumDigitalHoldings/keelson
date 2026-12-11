@@ -51,6 +51,16 @@ pub(crate) fn base64(text: &str) -> Option<Vec<u8>> {
             let value = if symbol == b'=' { 0 } else { sextet(symbol)? };
             word = word.checked_mul(64)?.checked_add(u32::from(value))?;
         }
+        // Padding must leave the unused low bits zero, so each byte string
+        // has exactly one encoding.
+        let unused_bits = match kept {
+            1 => word & 0xffff,
+            2 => word & 0xff,
+            _ => 0,
+        };
+        if unused_bits != 0 {
+            return None;
+        }
         let [_, first, second, third] = word.to_be_bytes();
         out.extend([first, second, third].into_iter().take(kept));
     }
@@ -119,6 +129,8 @@ mod tests {
             "Zm9-",
             "=Zg=",
             "Z=g=",
+            "Zh==",
+            "Zm9=",
         ] {
             assert_eq!(base64(bad), None, "{bad}");
         }

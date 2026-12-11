@@ -26,11 +26,7 @@ pub(crate) fn assignments(
     file: &str,
 ) -> Result<Vec<Assignment>, Error> {
     // 5.1.2.1 and 5.4.4.6: the Director never delegates.
-    if targets
-        .delegations
-        .as_ref()
-        .is_some_and(|delegations| !delegations.roles.is_empty())
-    {
+    if targets.delegations.is_some() {
         return Err(Error::DirectorDelegates);
     }
     // 5.2.3.1: metadata with no images must name the vehicle, so it cannot be

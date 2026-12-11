@@ -75,8 +75,8 @@ pub(crate) struct Common {
 impl Common {
     fn parse(signed: &Object, role: &str, file: &str) -> Result<Self, Error> {
         let kind = string(signed, "_type", file)?;
-        // aktualizr writes "Targets", the TUF specification "targets".
-        if !kind.eq_ignore_ascii_case(role) {
+        // The TUF specification writes "targets", aktualizr "Targets".
+        if kind != role && kind != capitalized(role) {
             return Err(malformed(
                 file,
                 format!("is {kind} metadata, expected {role}"),
@@ -349,11 +349,17 @@ impl DelegatedRole {
             return Err(unsupported(file, "hashed bin delegations"));
         }
         let name = string(role, "name", file)?;
-        // The name becomes a file name, so it must not reach outside the repository.
+        // The name becomes a file name on a server, a USB stick or a dealer
+        // tool, so only plain characters are allowed, and no name that a
+        // case-insensitive file system would confuse with a top-level role.
         let unsafe_name = name.is_empty()
             || name.starts_with('.')
-            || name.contains(['/', '\\'])
-            || TOP_LEVEL_ROLES.contains(&name);
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            || TOP_LEVEL_ROLES
+                .iter()
+                .any(|top| top.eq_ignore_ascii_case(name));
         if unsafe_name {
             return Err(malformed(
                 file,
@@ -522,6 +528,14 @@ fn number(object: &Object, key: &str, file: &str) -> Result<u64, Error> {
         .ok_or_else(|| malformed(file, format!("has `{key}` that is not a whole number")))
 }
 
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| format!("{}{}", first.to_ascii_uppercase(), chars.as_str()))
+        .unwrap_or_default()
+}
+
 fn malformed(file: &str, reason: impl Into<String>) -> Error {
     Error::Malformed {
         file: file.to_owned(),
@@ -570,6 +584,13 @@ mod tests {
         assert_eq!(parsed.common.version, 1);
         assert_eq!(parsed.targets.threshold, 1);
         assert_eq!(parsed.keys.len(), 1);
+    }
+
+    #[test]
+    fn accepts_only_the_two_known_type_spellings() {
+        assert!(root(|r| r["_type"] = json!("Root")).is_ok());
+        assert!(is_malformed(root(|r| r["_type"] = json!("ROOT"))));
+        assert!(is_malformed(root(|r| r["_type"] = json!("rOOT"))));
     }
 
     #[test]
@@ -694,10 +715,27 @@ mod tests {
         let hashed = with_role(json!({"name": "bins", "keyids": [], "threshold": 1,
                                        "path_hash_prefixes": ["00"]}));
         assert!(matches!(hashed, Err(Error::Unsupported { .. })));
-        for name in ["../escape", "a/b", ".hidden", "targets", ""] {
+        for name in [
+            "../escape",
+            "a/b",
+            r"a\b",
+            ".hidden",
+            "targets",
+            "Targets",
+            "",
+            "a b",
+            "a%2fb",
+            "c:x",
+            "nul\0",
+        ] {
             let role =
                 with_role(json!({"name": name, "keyids": [], "threshold": 1, "paths": ["*"]}));
             assert!(is_malformed(role), "{name}");
         }
+        let fine = with_role(
+            json!({"name": "supplier-1.qa_b", "keyids": [], "threshold": 1,
+                                    "paths": ["*"]}),
+        );
+        assert!(fine.is_ok());
     }
 }

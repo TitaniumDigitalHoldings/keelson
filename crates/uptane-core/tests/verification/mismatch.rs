@@ -309,3 +309,16 @@ fn refuses_an_image_name_the_ecu_does_not_accept() {
     );
     assert_eq!(error.attack(), Some(Attack::ArbitrarySoftware));
 }
+
+#[test]
+fn refuses_a_director_with_even_an_empty_delegations_section() {
+    let (mut server, mut client) = scenario();
+    server.director.publish_with(
+        json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}),
+        |t| t["delegations"] = json!({"keys": {}, "roles": []}),
+    );
+    assert_eq!(
+        refused(client.update(&mut server, now())),
+        Error::DirectorDelegates
+    );
+}
