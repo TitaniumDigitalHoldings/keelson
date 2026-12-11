@@ -13,3 +13,4 @@ mod accepts;
 mod freeze;
 mod kit;
 mod rollback;
+mod signatures;
