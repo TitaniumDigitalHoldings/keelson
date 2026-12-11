@@ -27,6 +27,8 @@ image_options=(
     --ssh-ident=ssh-ident.pub
     --data-size=1024
     --valgrind=yes
+    --slm=yes
+    --extra-dirs=../image
 )
 
 run_mkqnximage() {

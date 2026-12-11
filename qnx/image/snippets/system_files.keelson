@@ -1,0 +1,2 @@
+# Keelson: the update agent (scripts/qnx-build.sh builds it).
+[uid=0 gid=0 perms=0755] bin/keelsond=../../target/x86_64-pc-qnx/release/keelsond

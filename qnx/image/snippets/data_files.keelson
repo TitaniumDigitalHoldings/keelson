@@ -1,0 +1,11 @@
+# Keelson: what the factory provisions (keelson-repo demo writes it). The
+# agent's account owns its state directory; the service only reads and runs it.
+[uid=61 gid=61 dperms=0755 type=dir] keelson
+[uid=61 gid=61 perms=0644] keelson/config.json=../../target/demo/vehicle/config.json
+[uid=61 gid=61 perms=0644] keelson/state.json=../../target/demo/vehicle/state.json
+[uid=61 gid=61 perms=0644] keelson/director-root.json=../../target/demo/vehicle/director-root.json
+[uid=61 gid=61 perms=0644] keelson/image-root.json=../../target/demo/vehicle/image-root.json
+[uid=61 gid=61 perms=0755] keelson/slot-a=../../target/demo/vehicle/slot-a
+[type=link] keelson/current=slot-a
+# The demo service writes its output here, as its own user.
+[uid=62 gid=62 dperms=0755 type=dir] dashboard

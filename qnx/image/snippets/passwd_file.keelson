@@ -1,0 +1,2 @@
+keelson:x:61:61:Keelson update agent:/data/keelson:/bin/false
+dashboard:x:62:62:Keelson demo service:/:/bin/false
