@@ -193,3 +193,15 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **Why not a crate.** A TLS stack in Rust means `rustls` with `ring` or `aws-lc`, both kept out of the first QNX build (D12), or QNX's OpenSSL 3 through C bindings, which puts C code in the network path. HTTP client crates (`ureq`, `reqwest`) bring one of those or `tokio`. About 200 lines of our own, with tests, is the smaller thing to review.
 
 **Limits.** No confidentiality: someone on the network can see which images the car downloads. The per-request deadline is the defence against slow retrieval. Production would add TLS, for example with QNX's OpenSSL, to keep the vehicle's identity and inventory off the wire.
+
+## D23. Install, trial and automatic rollback
+
+**Decision.** The updater keeps two slot files, `slot-a` and `slot-b`, in its state directory (`/data/keelson` on the car), and a symbolic link `current` to the one that runs. QNX's System Launch and Monitor (SLM) runs `current` as the component `dashboard` and restarts it if it dies. An approved image goes into the free slot and is checked while it streams in; then, in this order, the state is saved with the image on trial, `current` switches to it, and SLM is asked to restart the component (by writing `restart dashboard` to `/dev/slm`).
+
+**Trial.** The new image must report itself healthy, by writing `healthy` to `/dev/ota`, within the trial time (20 seconds in the demo). Only then does the updater record it as installed, which raises the release-counter floor (`Client::record_installed_image`). If the deadline passes first, the updater switches `current` back, restores the previous image as installed, remembers the failed image's hashes so it is never installed again, and asks SLM to restart the component. While the trial runs, a crashing image is restarted by SLM, so the car is never without the service for long.
+
+**Crash safety.** Every step is ordered so that a crash or power loss at any point leaves a state the next start handles: the trial is saved before `current` switches, so the worst case is a trial that times out and switches back. A trial survives a restart of the updater itself (tested).
+
+**Time.** The updater checks expiry against the system clock, but never against a time earlier than the latest it has trusted (`trusted_time` in the state), so setting the clock back cannot revive expired metadata (D6, tested).
+
+**Limits.** "Healthy" means the new software said so. A production system would add a functional self-test or a watchdog, report the failed image to the Director in its version manifest, and include power-state preconditions (UN R156 7.2.2.1.2).

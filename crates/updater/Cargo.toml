@@ -12,6 +12,7 @@ serde_json = { version = "1.0.140", default-features = false, features = ["std"]
 uptane-core = { path = "../uptane-core" }
 
 [dev-dependencies]
+keelson-repo = { path = "../keelson-repo" }
 sha2 = { version = "0.11.0", default-features = false }
 
 [lints]

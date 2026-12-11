@@ -1,0 +1,365 @@
+//! The update agent end to end on the host: real signed repositories from
+//! `keelson-repo`, served over real HTTP by a thread in the test, a state
+//! directory on disk, and a fake service manager that records restarts.
+
+// Tests may use unchecked arithmetic and panics (RULEBOOK R2).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::{fs, io, thread};
+
+use keelson_repo::{director_target, image_target, Key, Repository, RoleKeys};
+use serde_json::json;
+use updater::{Config, Event, Services, Slot, Updater};
+use uptane_core::{Attack, UtcTime};
+
+const ECU: &str = "dash-01";
+const HW: &str = "qnx-x86_64-dashboard";
+const V1: &[u8] = b"#!/bin/sh\necho dashboard v1\n";
+const V2: &[u8] = b"#!/bin/sh\necho dashboard v2\n";
+const V3: &[u8] = b"#!/bin/sh\necho dashboard v3\n";
+const EXPIRES: &str = "2027-06-01T00:00:00Z";
+
+fn now() -> i64 {
+    UtcTime::parse("2026-12-14T19:00:00Z")
+        .unwrap()
+        .unix_seconds()
+}
+
+type Files = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
+
+/// Serves `files` over HTTP/1.0 until the test process ends.
+fn serve(files: Files) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+            }
+            let path = request.split(' ').nth(1).unwrap().trim_start_matches('/');
+            let body = files.lock().unwrap().get(path).cloned();
+            // The client may hang up early on purpose (endless data).
+            let _ = match body {
+                Some(body) => stream
+                    .write_all(
+                        format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", body.len())
+                            .as_bytes(),
+                    )
+                    .and_then(|()| stream.write_all(&body)),
+                None => stream.write_all(b"HTTP/1.0 404 Not Found\r\n\r\n"),
+            };
+        }
+    });
+    url
+}
+
+#[derive(Clone, Default)]
+struct Restarts(Arc<Mutex<Vec<String>>>);
+
+impl Services for Restarts {
+    fn restart(&mut self, component: &str) -> io::Result<()> {
+        self.0.lock().unwrap().push(component.to_owned());
+        Ok(())
+    }
+}
+
+struct Car {
+    state_dir: PathBuf,
+    files: Files,
+    director: Repository,
+    image: Repository,
+    restarts: Restarts,
+    config: Config,
+}
+
+fn keys(first: u8) -> RoleKeys {
+    RoleKeys {
+        root: Key::from_seed([first; 32]),
+        timestamp: Key::from_seed([first + 1; 32]),
+        snapshot: Key::from_seed([first + 2; 32]),
+        targets: Key::from_seed([first + 3; 32]),
+    }
+}
+
+impl Car {
+    /// A car provisioned with dashboard v1 in slot A, and repositories where
+    /// the Image repository holds v1 to v3 and the Director assigns v1.
+    fn new(label: &str) -> Self {
+        let state_dir =
+            std::env::temp_dir().join(format!("keelson-agent-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state_dir);
+        fs::create_dir_all(&state_dir).unwrap();
+
+        let mut image = Repository::new(keys(10), EXPIRES).unwrap();
+        image
+            .publish(json!({
+                "dashboard-v1.img": image_target(V1, HW, 1),
+                "dashboard-v2.img": image_target(V2, HW, 2),
+                "dashboard-v3.img": image_target(V3, HW, 3),
+            }))
+            .unwrap();
+        for (name, content) in [
+            ("dashboard-v1.img", V1),
+            ("dashboard-v2.img", V2),
+            ("dashboard-v3.img", V3),
+        ] {
+            image.put(&format!("targets/{name}"), content.to_vec());
+        }
+        let mut director = Repository::new(keys(20), EXPIRES).unwrap();
+        director
+            .publish(json!({"dashboard-v1.img": director_target(V1, ECU, HW, 1)}))
+            .unwrap();
+
+        fs::write(state_dir.join("director-root.json"), director.root()).unwrap();
+        fs::write(state_dir.join("image-root.json"), image.root()).unwrap();
+        fs::write(state_dir.join("slot-a"), V1).unwrap();
+        std::os::unix::fs::symlink("slot-a", state_dir.join("current")).unwrap();
+        let state = json!({
+            "active": "a",
+            "installed": {"filename": "dashboard-v1.img", "length": V1.len(),
+                          "hashes": keelson_repo::hashes(V1), "release_counter": 1},
+            "trial": null, "failed": [], "trusted_time": 0, "last_event": "factory",
+        });
+        fs::write(state_dir.join("state.json"), state.to_string()).unwrap();
+
+        let files = Files::default();
+        let url = serve(Arc::clone(&files));
+        let config = Config::parse(
+            json!({
+                "vehicle": "VIN1", "ecu": ECU, "hardware_id": HW,
+                "image_patterns": ["dashboard-*.img"],
+                "director_url": format!("{url}/director"),
+                "image_url": format!("{url}/image"),
+                "director_root": state_dir.join("director-root.json"),
+                "image_root": state_dir.join("image-root.json"),
+                "state_dir": state_dir,
+                "timeout_seconds": 5, "trial_seconds": 20, "component": "dashboard",
+            })
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+        let car = Self {
+            state_dir,
+            files,
+            director,
+            image,
+            restarts: Restarts::default(),
+            config,
+        };
+        car.publish();
+        car
+    }
+
+    /// Serves the repositories as they are now.
+    fn publish(&self) {
+        let mut files = self.files.lock().unwrap();
+        files.clear();
+        for (prefix, repository) in [("director", &self.director), ("image", &self.image)] {
+            for (name, bytes) in repository.files() {
+                files.insert(format!("{prefix}/{name}"), bytes.clone());
+            }
+        }
+    }
+
+    fn serve_file(&self, path: &str, bytes: Vec<u8>) {
+        self.files.lock().unwrap().insert(path.to_owned(), bytes);
+    }
+
+    fn assign(&mut self, name: &str, content: &[u8], counter: u64) {
+        self.director
+            .publish(json!({name: director_target(content, ECU, HW, counter)}))
+            .unwrap();
+        self.publish();
+    }
+
+    fn updater(&self) -> Updater<Restarts> {
+        Updater::open(self.config.clone(), self.restarts.clone()).unwrap()
+    }
+
+    fn running(&self) -> Vec<u8> {
+        fs::read(self.state_dir.join("current")).unwrap()
+    }
+
+    fn restarts(&self) -> usize {
+        self.restarts.0.lock().unwrap().len()
+    }
+}
+
+impl Drop for Car {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.state_dir);
+    }
+}
+
+fn refused_as(event: Event, attack: Attack) {
+    match event {
+        Event::Refused(error) => assert_eq!(error.attack(), Some(attack), "{error}"),
+        other => panic!("expected a refusal ({attack}), got {other}"),
+    }
+}
+
+fn installed_name(path: &Path) -> String {
+    let state: serde_json::Value =
+        serde_json::from_slice(&fs::read(path.join("state.json")).unwrap()).unwrap();
+    state["installed"]["filename"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[test]
+fn reports_up_to_date_when_the_car_runs_what_the_director_assigns() {
+    let car = Car::new("current");
+    let event = car.updater().check(now()).unwrap();
+    assert!(matches!(event, Event::UpToDate), "{event}");
+    assert_eq!(car.restarts(), 0);
+}
+
+#[test]
+fn installs_an_approved_image_and_keeps_it_once_healthy() {
+    let mut car = Car::new("install");
+    car.assign("dashboard-v2.img", V2, 2);
+    let mut updater = car.updater();
+
+    let event = updater.check(now()).unwrap();
+    assert!(
+        matches!(event, Event::Installed(ref name) if name == "dashboard-v2.img"),
+        "{event}"
+    );
+    assert_eq!(car.running(), V2);
+    assert_eq!(updater.state().active, Slot::B);
+    assert_eq!(car.restarts(), 1);
+
+    let event = updater.healthy().unwrap();
+    assert!(matches!(event, Event::Confirmed(_)), "{event}");
+    assert_eq!(installed_name(&car.state_dir), "dashboard-v2.img");
+    assert!(matches!(updater.check(now()).unwrap(), Event::UpToDate));
+}
+
+#[test]
+fn rolls_back_an_image_that_never_reports_healthy_and_never_retries_it() {
+    let mut car = Car::new("rollback");
+    car.assign("dashboard-v3.img", V3, 3);
+    let mut updater = car.updater();
+    assert!(matches!(updater.check(now()).unwrap(), Event::Installed(_)));
+
+    assert!(updater.tick(now() + 19).unwrap().is_none());
+    let event = updater.tick(now() + 20).unwrap();
+    assert!(matches!(event, Some(Event::RolledBack(ref name)) if name == "dashboard-v3.img"));
+    assert_eq!(car.running(), V1);
+    assert_eq!(updater.state().active, Slot::A);
+    assert_eq!(installed_name(&car.state_dir), "dashboard-v1.img");
+    assert_eq!(car.restarts(), 2);
+
+    let event = updater.check(now() + 30).unwrap();
+    assert!(matches!(event, Event::AlreadyFailed(_)), "{event}");
+    assert_eq!(car.running(), V1);
+}
+
+#[test]
+fn keeps_a_trial_across_a_restart_of_the_updater() {
+    let mut car = Car::new("restart");
+    car.assign("dashboard-v2.img", V2, 2);
+    assert!(matches!(
+        car.updater().check(now()).unwrap(),
+        Event::Installed(_)
+    ));
+
+    let mut reopened = car.updater();
+    assert!(matches!(
+        reopened.check(now() + 1).unwrap(),
+        Event::TrialRunning(_)
+    ));
+    assert!(matches!(reopened.healthy().unwrap(), Event::Confirmed(_)));
+    assert!(matches!(
+        reopened.check(now() + 2).unwrap(),
+        Event::UpToDate
+    ));
+}
+
+#[test]
+fn refuses_replayed_older_metadata_over_http() {
+    let mut car = Car::new("replay");
+    let factory = car.director.clone();
+    car.assign("dashboard-v2.img", V2, 2);
+    let mut updater = car.updater();
+    updater.check(now()).unwrap();
+    updater.healthy().unwrap();
+
+    car.director = factory;
+    car.publish();
+    refused_as(updater.check(now()).unwrap(), Attack::Rollback);
+    assert_eq!(car.running(), V2);
+}
+
+#[test]
+fn refuses_an_endless_timestamp_without_reading_it_all() {
+    let car = Car::new("endless");
+    car.serve_file("director/timestamp.json", vec![b' '; 4 * 1024 * 1024]);
+    refused_as(car.updater().check(now()).unwrap(), Attack::EndlessData);
+}
+
+#[test]
+fn refuses_a_swapped_image_and_keeps_the_running_one() {
+    let mut car = Car::new("swapped");
+    car.assign("dashboard-v2.img", V2, 2);
+    let mut evil = b"#!/bin/sh\necho attacker\n".to_vec();
+    evil.resize(V2.len(), b'\n');
+    car.serve_file("image/targets/dashboard-v2.img", evil);
+
+    refused_as(
+        car.updater().check(now()).unwrap(),
+        Attack::ArbitrarySoftware,
+    );
+    assert_eq!(car.running(), V1);
+    assert!(!car.state_dir.join("slot-b").exists());
+    assert_eq!(car.restarts(), 0);
+}
+
+#[test]
+fn a_clock_set_back_cannot_revive_expired_metadata() {
+    let mut car = Car::new("clock");
+    car.director
+        .publish_expiring(
+            json!({"dashboard-v2.img": director_target(V2, ECU, HW, 2)}),
+            "2026-12-15T00:00:00Z",
+        )
+        .unwrap();
+    car.publish();
+    let mut updater = car.updater();
+    let after_expiry = UtcTime::parse("2026-12-16T00:00:00Z")
+        .unwrap()
+        .unix_seconds();
+    refused_as(updater.check(after_expiry).unwrap(), Attack::Freeze);
+    // Someone sets the clock back a week: the trusted time does not follow.
+    refused_as(updater.check(now() - 7 * 86_400).unwrap(), Attack::Freeze);
+}
+
+#[test]
+fn an_unreachable_server_is_not_called_an_attack() {
+    let car = Car::new("offline");
+    let mut config = car.config.clone();
+    config.director_url = "http://127.0.0.1:9/director".to_owned();
+    let mut updater = Updater::open(config, car.restarts.clone()).unwrap();
+    let event = updater.check(now()).unwrap();
+    assert!(matches!(event, Event::Unreachable(_)), "{event}");
+    assert!(updater.status().contains("could not reach"));
+}

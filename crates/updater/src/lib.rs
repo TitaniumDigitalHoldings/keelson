@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
+mod agent;
 mod config;
 mod files;
 mod http;
@@ -14,6 +15,7 @@ mod state;
 #[cfg(test)]
 mod testing;
 
+pub use agent::{AgentError, Event, Services, Slm, Updater};
 pub use config::{Config, ConfigError};
 pub use http::{Endpoint, HttpError};
 pub use slots::{Slots, WriteError};
