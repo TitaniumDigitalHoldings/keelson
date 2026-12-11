@@ -59,7 +59,7 @@ Partly from the Rust API Guidelines (checklist IDs in brackets), partly our own 
 |---|---|
 | R1 | `#![forbid(unsafe_code)]` in `uptane-core`. Unsafe code is allowed only in the FFI crate that talks to the C resource manager, each block with a comment stating why it is sound, and that crate is run under Miri on the host. |
 | R2 | No panics on input. In library code `unwrap`, `expect`, `panic!`, unchecked indexing and unchecked arithmetic are denied by Clippy lints; tests may use them. |
-| R3 | Distinct things get distinct types: ECU serial, hardware ID, key ID, role, version. A function cannot be handed an ECU serial where a hardware ID belongs. [C-NEWTYPE, C-CUSTOM-TYPE] |
+| R3 | Identifiers that cross the public API get distinct types (today: ECU serial and hardware ID), so a caller cannot hand an ECU serial where a hardware ID belongs. Identifiers that never leave a module, such as key IDs inside signature checking, may stay plain strings. [C-NEWTYPE, C-CUSTOM-TYPE] |
 | R4 | One error type for the core. Each variant says what failed and, where it applies, which attack it stopped (rollback, freeze, mix-and-match, arbitrary software, endless data). It implements `Error`, `Display` and `Debug`. [C-GOOD-ERR] |
 | R5 | Fields are private; values are built through constructors that validate. Verified metadata can only be produced by the verification code, so unverified data cannot be passed off as verified. [C-STRUCT-PRIVATE, C-VALIDATE] |
 | R6 | Every public type implements `Debug`, and common traits where they make sense. [C-DEBUG, C-COMMON-TRAITS] |

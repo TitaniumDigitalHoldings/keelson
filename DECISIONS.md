@@ -44,7 +44,7 @@ The brief asked us to choose between the `tuf` crate (rust-tuf), the `tough` cra
 
 **Decision.** Metadata is parsed into `serde_json::Value` and then read field by field by hand-written code that checks every type and range.
 
-**Why.** Exact control over what is accepted (for example, versions must be whole numbers of at least 1, no floats, no missing fields), precise error messages for the demo's refusal reasons, and no proc-macro crates in the build. Fewer build dependencies means a shorter chain to port and audit on QNX.
+**Why.** Exact control over what is accepted (for example, versions must be whole numbers of at least 1, no floats, no missing fields), precise error messages for the demo's refusal reasons, and no serde derive code. (Correction: `curve25519-dalek` still brings a small proc-macro crate and `syn` into the build, so this does not remove proc macros entirely; it keeps our own parsing free of them.)
 
 **Tradeoff.** More code than `#[derive(Deserialize)]`. Each field check is covered by a test.
 
@@ -54,7 +54,7 @@ The brief asked us to choose between the `tuf` crate (rust-tuf), the `tough` cra
 
 **Why.** Uptane section 5.4 requires a secure source of time; where that time comes from is the platform's job, not the parser's. Keeping I/O out of the core makes every test deterministic, makes the same crate run unchanged on the host and on QNX, and means the core never touches the `getrandom` problem in D10.
 
-**Tradeoff.** The caller has to supply the transport and the time source. On QNX that is the job of the updater daemon (phase 2).
+**Tradeoff.** The caller has to supply the transport and the time source. On QNX that is the job of the updater daemon (phase 2). The caller must also make sure its time never goes backwards between cycles (keep the latest time it trusted), or a stale clock would reopen the freeze window; the core cannot see that.
 
 ## D7. Signature thresholds count distinct keys; key IDs are not recomputed
 
@@ -92,7 +92,7 @@ The brief asked us to choose between the `tuf` crate (rust-tuf), the `tough` cra
 
 **Decision.** The verification core needs no randomness (D6). Keys for the demo repositories are generated on the host. The one place the vehicle needs secret material, the ECU key that signs version reports, is provisioned from the host or, if generated on the vehicle, read from `/dev/urandom` directly.
 
-**Why.** The `getrandom` crate's QNX 8 support was merged upstream on 2026-11-26 but, per the qnx-ports maintainer on 2026-12-09, was not yet released. Crypto crates that pull in `getrandom` with default features may not build for QNX until it is. We build `ed25519-dalek` without its `rand_core` feature, so `getrandom` is not in our dependency tree (checked with `cargo tree` when the crate is added).
+**Why.** The `getrandom` crate's QNX 8 support was merged upstream on 2026-11-26 but, per the qnx-ports maintainer on 2026-12-09, was not yet released. Crypto crates that pull in `getrandom` with default features may not build for QNX until it is. We build `ed25519-dalek` without its `rand_core` feature, so `getrandom` is not in our dependency tree: `cargo tree` showed no `getrandom` or `rand_core` on 2026-12-10, and `deny.toml` now bans `getrandom` so it cannot creep in unnoticed.
 
 **If that changes.** Follow the qnx-ports pattern: a named `[patch.crates-io]` entry pointing at the upstream commit, recorded here with the upstream PR number.
 
@@ -130,3 +130,16 @@ Timings or functional evaluations of QNX itself, and any QNX versus other operat
 ## D15. License (proposed, the owner decides)
 
 **Proposal.** Apache-2.0: OSI approved, permissive, and includes an explicit patent grant, which matters in automotive. The `license` field in `Cargo.toml` says Apache-2.0; the LICENSE file is added only after the owner confirms.
+
+## D16. Default limits
+
+Root 512 KiB, Timestamp 16 KiB, Snapshot 2 MiB, any Targets file 5 MiB, 32 new Root versions per cycle, 32 delegated roles per image search. These are generous for a demo fleet and small enough that a hostile server cannot exhaust a vehicle's memory. When a Timestamp or Snapshot lists a file's length, that length becomes the limit for the file. Every limit is a field of `Limits` the integrator can change.
+
+## D17. Known limits of this version
+
+From the independent review of 2026-12-10, accepted for now and written down so nobody mistakes them for features:
+
+1. The trusted metadata and the release-counter floors live in memory. Persisting them across reboots is phase 2, together with the QNX updater daemon.
+2. If the Director's online Targets key were stolen and used to publish a very high Targets version, rotating that key does not reset the stored version; the Director must keep publishing above it. This follows from Uptane 5.4.4.6 step 4 and TUF, which reset only Timestamp and Snapshot on rotation.
+3. The time the caller passes in is trusted as given (D6).
+4. Interop with metadata produced by aktualizr's `uptane-generator` is designed for (D8) but not yet tested against real generator output; that is phase 2.
