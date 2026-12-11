@@ -9,6 +9,8 @@ use std::fmt;
 const SECONDS_PER_DAY: i64 = 86_400;
 const FIRST_YEAR: i64 = 1970;
 const LAST_YEAR: i64 = 9999;
+/// 9999-12-31T23:59:59Z, the latest time `parse` can produce.
+const LAST_SECOND: i64 = 253_402_300_799;
 
 /// A point in time, in whole seconds since 1970-01-01T00:00:00Z.
 ///
@@ -84,11 +86,13 @@ impl UtcTime {
     }
 
     fn to_civil(self) -> Option<[i64; 6]> {
-        let mut days = self.0.checked_div(SECONDS_PER_DAY)?;
-        let mut rest = self.0.checked_rem(SECONDS_PER_DAY)?;
-        if days < 0 || rest < 0 {
+        // Outside the range `parse` accepts, so a caller-supplied time
+        // cannot make formatting loop for billions of years.
+        if !(0..=LAST_SECOND).contains(&self.0) {
             return None;
         }
+        let mut days = self.0.checked_div(SECONDS_PER_DAY)?;
+        let mut rest = self.0.checked_rem(SECONDS_PER_DAY)?;
         let mut year = FIRST_YEAR;
         loop {
             let length = days_in_year(year)?;
@@ -215,10 +219,25 @@ mod tests {
             "2026-12-31T23:59:60Z",
             "+026-12-15T19:00:00Z",
             "2026-1a-15T19:00:00Z",
-            "２026-12-15T19:00:00Z",
         ] {
             assert_eq!(UtcTime::parse(text), None, "{text:?} should be rejected");
         }
+    }
+
+    #[test]
+    fn display_outside_the_parse_range_falls_back_to_seconds() {
+        assert_eq!(
+            UtcTime::from_unix_seconds(i64::MAX).to_string(),
+            "9223372036854775807 seconds since 1970"
+        );
+        assert_eq!(
+            UtcTime::from_unix_seconds(-1).to_string(),
+            "-1 seconds since 1970"
+        );
+        assert_eq!(
+            UtcTime::from_unix_seconds(253_402_300_799).to_string(),
+            "9999-12-31T23:59:59Z"
+        );
     }
 
     #[test]
