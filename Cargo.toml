@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/uptane-core", "crates/keelson-repo"]
+members = ["crates/uptane-core", "crates/keelson-repo", "crates/updater"]
 resolver = "3"
 
 [workspace.package]

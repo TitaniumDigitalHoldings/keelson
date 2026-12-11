@@ -183,3 +183,13 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **What each attack is allowed to use.** Only what a real attacker in that position could have: replays of files the repositories really signed (rollback, mix-and-match), files from a mirror (tampered image, endless data), and for the compromised Director, the Director's own keys. The freeze step is metadata whose expiry date has passed; it is generated with an expiry in the past to stand for an old file whose validity ran out.
 
 **Payloads.** The images are short shell scripts in `demo/dashboard/`, so anyone can read what each version does. The updater treats them as opaque bytes, exactly as it would a binary. The tampered v3 is cut to the same length as the real one, so only the hash check can catch it.
+
+## D22. Transport: plain HTTP through our own small client
+
+**Decision.** The vehicle fetches metadata and images with a small HTTP/1.1 client in `crates/updater/src/http.rs`: `GET` only, one request per connection, no chunked encoding, headers capped at 16 KiB, the body cut off at the caller's limit, a timeout on every socket operation and a deadline on the whole request.
+
+**Why plain HTTP is safe here.** Uptane does not rely on the transport: every metadata file is checked against signatures and every image against its signed length and hashes before it is used. TLS would add privacy and server authentication, not update integrity.
+
+**Why not a crate.** A TLS stack in Rust means `rustls` with `ring` or `aws-lc`, both kept out of the first QNX build (D12), or QNX's OpenSSL 3 through C bindings, which puts C code in the network path. HTTP client crates (`ureq`, `reqwest`) bring one of those or `tokio`. About 200 lines of our own, with tests, is the smaller thing to review.
+
+**Limits.** No confidentiality: someone on the network can see which images the car downloads. The per-request deadline is the defence against slow retrieval. Production would add TLS, for example with QNX's OpenSSL, to keep the vehicle's identity and inventory off the wire.
