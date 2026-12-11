@@ -12,10 +12,14 @@
 
 mod canonical;
 mod error;
+mod hash;
 mod ids;
+mod image;
 mod time;
 
 pub use canonical::{encode as canonical_json, FloatNotAllowed};
 pub use error::{Attack, Error};
+pub use hash::{HashAlgorithm, Hashes};
 pub use ids::{EcuSerial, HardwareId};
+pub use image::ImageVerifier;
 pub use time::UtcTime;
