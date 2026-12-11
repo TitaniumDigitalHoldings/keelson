@@ -11,8 +11,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use ed25519_dalek::{Signer, SigningKey};
@@ -151,7 +152,13 @@ impl RoleKeys {
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     let key = Key::generate()?;
-                    fs::write(&path, hex(&key.seed()))?;
+                    // Only the owner may read a private key.
+                    let mut file = OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&path)?;
+                    file.write_all(hex(&key.seed()).as_bytes())?;
                     Ok(key)
                 }
                 Err(error) => Err(error),
