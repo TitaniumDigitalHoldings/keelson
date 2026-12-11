@@ -95,7 +95,8 @@ impl Endpoint {
 
     /// Requests `name` under this endpoint and returns its body, cut off
     /// after `limit` bytes. A caller that needs to notice an over-long
-    /// response asks for one byte more than it accepts.
+    /// response asks for one byte more than it accepts. One deadline covers
+    /// the whole request: connecting, sending, the headers and the body.
     ///
     /// # Errors
     ///
@@ -108,17 +109,20 @@ impl Endpoint {
             .to_socket_addrs()?
             .next()
             .ok_or(HttpError::BadResponse("host name did not resolve"))?;
-        let mut stream = TcpStream::connect_timeout(&address, self.timeout)?;
-        stream.set_read_timeout(Some(self.timeout))?;
-        stream.set_write_timeout(Some(self.timeout))?;
-        write!(
+        let stream = TcpStream::connect_timeout(&address, self.timeout)?;
+        let mut stream = Timed {
             stream,
+            deadline,
+            timeout: self.timeout,
+        };
+        let request = format!(
             "GET {}/{} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
             self.path,
             encode_path(name),
             self.host,
             self.port
-        )?;
+        );
+        stream.write_all(request.as_bytes())?;
 
         let mut reader = BufReader::new(stream);
         let head = read_head(&mut reader)?;
@@ -132,7 +136,6 @@ impl Endpoint {
             .map_or(limit, |length| length.min(limit));
         Ok(Body {
             reader: reader.take(limit),
-            deadline,
         })
     }
 }
@@ -140,8 +143,7 @@ impl Endpoint {
 /// The body of a response.
 #[derive(Debug)]
 pub struct Body {
-    reader: io::Take<BufReader<TcpStream>>,
-    deadline: Instant,
+    reader: io::Take<BufReader<Timed>>,
 }
 
 impl Body {
@@ -159,10 +161,47 @@ impl Body {
 
 impl Read for Body {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if Instant::now() > self.deadline {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
         self.reader.read(buf)
+    }
+}
+
+/// A connection whose every read and write waits at most `timeout`, and no
+/// later than `deadline` in total (slow retrieval, Uptane 4.3.2).
+#[derive(Debug)]
+struct Timed {
+    stream: TcpStream,
+    deadline: Instant,
+    timeout: Duration,
+}
+
+impl Timed {
+    /// How long the next operation may wait.
+    fn allowance(&self) -> io::Result<Duration> {
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .map(|left| left.min(self.timeout))
+            .ok_or_else(|| io::ErrorKind::TimedOut.into())
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let allowance = self.allowance()?;
+        self.stream.set_read_timeout(Some(allowance))?;
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let allowance = self.allowance()?;
+        self.stream.set_write_timeout(Some(allowance))?;
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 
@@ -357,6 +396,27 @@ mod tests {
             endpoint(&url).get("x", 10),
             Err(HttpError::BadResponse(_))
         ));
+    }
+
+    #[test]
+    fn a_server_that_drips_its_headers_hits_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/repo", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for byte in b"HTTP/1.0 200 OK\r\nX-Slow: aaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n" {
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        // Each byte comes well within the 100 ms timeout; the 1 s deadline still holds.
+        let endpoint = Endpoint::parse(&url, Duration::from_millis(100)).unwrap();
+        let started = Instant::now();
+        let result = endpoint.get("timestamp.json", 100);
+        assert!(matches!(result, Err(HttpError::Deadline)), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
