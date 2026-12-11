@@ -143,3 +143,13 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 2. If the Director's online Targets key were stolen and used to publish a very high Targets version, rotating that key does not reset the stored version; the Director must keep publishing above it. This follows from Uptane 5.4.4.6 step 4 and TUF, which reset only Timestamp and Snapshot on rotation.
 3. The time the caller passes in is trusted as given (D6).
 4. Interop with metadata produced by aktualizr's `uptane-generator` is designed for (D8) but not yet tested against real generator output; that is phase 2.
+
+## D18. The QNX target: an image we build with mkqnximage, booted in QEMU under KVM in WSL
+
+**Decision.** The target is a QNX OS 8.0 x86_64 image built with the SDP's QNX Image Builder (`mkqnximage`) by `scripts/vm.sh image`, and booted by `scripts/vm.sh run` in QEMU 8.2 with KVM in WSL Ubuntu 24.04, on the libvirt bridge `virbr0`.
+
+**Why not the QEMU quick start package.** `mkqnximage` comes with SDP 8.0, builds an image from the SDP's own target files in about a minute, and has options for exactly the QNX features this project uses: security policies (`--secpol`, `--policy`), SLM start-up (`--slm`), Valgrind (`--valgrind`), and snippets for boot customization. The quick start package is a prebuilt image of about 2.5 GB in three parts (version 0.5.0 in the Software Center listing, read 2026-12-11), and installing it needs another Software Center session.
+
+**Static address.** The guest uses 192.168.122.20, not DHCP. WSL 2 stops a distribution about a minute after its last `wsl.exe` session ends; that kills libvirt's DHCP server while `virbr0`, which lives in the WSL virtual machine, survives. With a static address the guest does not depend on DHCP. For the same reason `vm.sh run` keeps QEMU in the foreground: the session that starts it keeps the distribution alive.
+
+**Tradeoff.** The image is ours, not QNX's reference image, so anyone reproducing our results rebuilds it with `scripts/vm.sh image`.
