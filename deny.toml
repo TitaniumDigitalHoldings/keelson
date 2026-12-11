@@ -19,6 +19,8 @@ ignore = true
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+# Path dependencies between our own unpublished crates carry no version.
+allow-wildcard-paths = true
 # Kept out of the core for the QNX build (BRIEF section 2, DECISIONS D10, D12).
 deny = [
     { name = "ring" },

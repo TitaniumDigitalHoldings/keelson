@@ -165,3 +165,11 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **Windows-hosted SDP from WSL.** The SDP on this machine is the Windows-hosted one, and the build runs in WSL. `scripts/qcc-wsl.sh` translates rustc's Linux paths into Windows paths for `qcc.exe`. `qcc.exe` then hands every object file to `ld` on one Windows command line, which is limited to 32 KiB; a debug test build with 256 codegen units overflows it (qcc reports "Invalid argument", and a response file does not help because qcc expands it). Builds through the shim therefore turn off incremental compilation and use 16 codegen units. With a Linux-hosted SDP neither workaround is used.
 
 **If the owner installs QNX's package.** We rebuild with it, rerun the target tests, and make it the documented build if it passes.
+
+## D20. Demo repositories: `keelson-repo`, with the shortcuts a demo takes
+
+**Decision.** The host crate `keelson-repo` signs the Director and Image repositories for the demo and for the updater's tests: Ed25519 keys, Root, Targets, Snapshot and Timestamp metadata over canonical JSON, written to disk for a static web server.
+
+**Where it departs from the deployment guide (RULEBOOK U8).** Every role has one key and a threshold of 1, and the Root keys live on the same host as the online keys, stored unencrypted in the demo's output folder. A carmaker keeps Root keys offline with a higher threshold. Keys come from `/dev/urandom` read directly (RULEBOOK S7), so `getrandom` stays out of the build (D10).
+
+**Why a separate crate from the core's test kit.** The core's tests keep their own small kit so that they never depend on the demo tooling they are meant to check. The two overlap by a few helpers (signing, target entries).
