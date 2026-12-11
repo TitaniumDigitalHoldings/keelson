@@ -139,7 +139,7 @@ Root 512 KiB, Timestamp 16 KiB, Snapshot 2 MiB, any Targets file 5 MiB, 32 new R
 
 From the independent review of 2026-12-10, accepted for now and written down so nobody mistakes them for features:
 
-1. The trusted metadata and the release-counter floors live in memory. Persisting them across reboots is phase 2, together with the QNX updater daemon.
+1. ~~The trusted metadata and the release-counter floors live in memory.~~ Resolved by D26 (2026-12-11): they are saved and restored across restarts.
 2. If the Director's online Targets key were stolen and used to publish a very high Targets version, rotating that key does not reset the stored version; the Director must keep publishing above it. This follows from Uptane 5.4.4.6 step 4 and TUF, which reset only Timestamp and Snapshot on rotation.
 3. The time the caller passes in is trusted as given (D6).
 4. Interop with metadata produced by aktualizr's `uptane-generator` is designed for (D8) but not yet tested against real generator output; that is phase 2.
@@ -227,3 +227,13 @@ From the independent review of 2026-12-10, accepted for now and written down so 
 **The only privilege the agent keeps.** Before giving up root, keelsond grants itself the `setuid` and `setgid` abilities restricted by subrange to exactly the service's user and group ID, and locks them (`procmgr_ability`). It can become the service's account to signal it, and no other account; every root-domain ability stays denied and locked. QNX's `kill -1` also signals the sender, so the helper shell ignores SIGHUP.
 
 **Tradeoff.** The launcher, not SLM, reruns a crashing image, at a fixed two-second pace. SLM's role is to keep the launcher running and to start it in the right order after keelsond. A production system would rather run the agent with a security policy type that SLM trusts, or have SLM expose a narrower control interface.
+
+## D26. What the vehicle keeps across restarts
+
+**Decision.** `Client::saved_state` returns, for each repository, the latest verified Root, Timestamp, Snapshot and top-level Targets, and the release-counter floors; `Client::restore` rebuilds a client from them. The updater saves them after every check and restores them when it starts.
+
+**Why.** Uptane and TUF check each new file against the newest one already trusted. A client that started again from its factory Root after every restart would accept keys that were rotated out, and metadata versions could go backwards at every ignition cycle. The independent review of 2026-12-11 proved the first of these against the updater; `restart::keys_rotated_out_stay_out_after_a_restart` now shows a client restarted from the factory Root accepting the old key and the restored client refusing it.
+
+**What is checked on restore.** The saved Root must be signed by a threshold of its own keys, and each other file by a threshold of the keys that Root lists for its role. Expiry is not checked then: the next update checks everything again, and an expired file still stops versions from going backwards. Delegated Targets are not saved: the Snapshot lists their versions, so they cannot be rolled back, and they are fetched again when needed.
+
+**Trust in storage.** Saved files are trusted the way the factory Root is: on the car they live in the agent's state directory, writable only by the agent's account. Production would keep them in tamper-resistant storage and the release floors in a hardware monotonic counter (STANDARDS-MAP A3).

@@ -71,6 +71,19 @@ pub enum Outcome {
     Install(Vec<ApprovedImage>),
 }
 
+/// What a client has verified, kept so it survives a restart. Without it a
+/// restarted vehicle would trust its factory Root again, so keys rotated out
+/// would work again and metadata versions could go backwards (DECISIONS D26).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SavedState {
+    /// The Director's verified files, by name.
+    pub director: BTreeMap<String, Vec<u8>>,
+    /// The Image repository's verified files, by name.
+    pub image: BTreeMap<String, Vec<u8>>,
+    /// Per ECU, the highest release counter that passed full verification.
+    pub release_floors: BTreeMap<EcuSerial, u64>,
+}
+
 /// The update client of a vehicle's Primary ECU.
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -104,6 +117,34 @@ impl Client {
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+
+    /// Restores a client from what [`Client::saved_state`] returned before a
+    /// restart, for the vehicle as the platform knows it now.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a saved Root is missing or not signed by a threshold of its
+    /// own root keys, or another saved file is malformed or not signed by a
+    /// threshold of the keys its Root lists for its role.
+    pub fn restore(saved: &SavedState, vehicle: Vehicle) -> Result<Self, Error> {
+        Ok(Self {
+            director: TrustedRepository::restore(RepositoryKind::Director, &saved.director)?,
+            image: TrustedRepository::restore(RepositoryKind::Image, &saved.image)?,
+            vehicle,
+            limits: Limits::default(),
+            release_floors: saved.release_floors.clone(),
+        })
+    }
+
+    /// Everything verified so far, for the platform to save and pass to
+    /// [`Client::restore`] after a restart. Save it after every update cycle.
+    pub fn saved_state(&self) -> SavedState {
+        SavedState {
+            director: self.director.saved_files(),
+            image: self.image.saved_files(),
+            release_floors: self.release_floors.clone(),
+        }
     }
 
     /// The vehicle as this client knows it.

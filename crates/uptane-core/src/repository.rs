@@ -484,9 +484,96 @@ impl TrustedRepository {
         fetch_required(fetcher, self.kind, request, &file, limit)
     }
 
+    /// The verified files to keep across restarts (DECISIONS D26): the
+    /// latest Root, Timestamp, Snapshot and top-level Targets. Delegated
+    /// Targets are left out: the Snapshot lists their versions, so they
+    /// cannot be rolled back, and they are fetched again when needed.
+    pub(crate) fn saved_files(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        files.insert(SAVED_ROOT.to_owned(), self.root.raw.clone());
+        let optional = [
+            ("timestamp.json", self.timestamp.as_ref().map(|t| &t.raw)),
+            ("snapshot.json", self.snapshot.as_ref().map(|s| &s.raw)),
+            ("targets.json", self.targets.as_ref().map(|t| &t.raw)),
+        ];
+        for (name, raw) in optional {
+            if let Some(raw) = raw {
+                files.insert(name.to_owned(), raw.clone());
+            }
+        }
+        files
+    }
+
+    /// Restores a repository from [`TrustedRepository::saved_files`]. The
+    /// Root must be signed by a threshold of its own keys, and every other
+    /// file by a threshold of the keys that Root lists for its role, as when
+    /// it was first verified. Expiry is not checked here: the next refresh
+    /// checks every file again, and an expired file still stops versions
+    /// from going backwards.
+    pub(crate) fn restore(
+        kind: RepositoryKind,
+        files: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Self, Error> {
+        let root = files.get(SAVED_ROOT).ok_or_else(|| Error::Missing {
+            file: format!("{kind} saved {SAVED_ROOT}"),
+        })?;
+        let mut repository = Self::new(kind, root)?;
+        let trusted = repository.root.value.clone();
+        repository.timestamp = restore_file(
+            kind,
+            files,
+            "timestamp.json",
+            &trusted.timestamp,
+            &trusted.keys,
+            Timestamp::parse,
+        )?;
+        repository.snapshot = restore_file(
+            kind,
+            files,
+            "snapshot.json",
+            &trusted.snapshot,
+            &trusted.keys,
+            Snapshot::parse,
+        )?;
+        repository.targets = restore_file(
+            kind,
+            files,
+            "targets.json",
+            &trusted.targets,
+            &trusted.keys,
+            Targets::parse,
+        )?;
+        Ok(repository)
+    }
+
     fn label(&self, file: &MetadataFile) -> String {
         format!("{} {}", self.kind, file.file_name())
     }
+}
+
+/// The name a repository's latest trusted Root is saved under.
+const SAVED_ROOT: &str = "root.json";
+
+/// Restores one saved file, if it was saved, after checking its signatures.
+fn restore_file<T>(
+    kind: RepositoryKind,
+    files: &BTreeMap<String, Vec<u8>>,
+    name: &str,
+    role: &RoleKeys,
+    keys: &KeyMap,
+    parse: fn(&Envelope, &str) -> Result<T, Error>,
+) -> Result<Option<Verified<T>>, Error> {
+    let Some(raw) = files.get(name) else {
+        return Ok(None);
+    };
+    let file = format!("{kind} saved {name}");
+    let envelope = Envelope::parse(raw, &file)?;
+    let value = parse(&envelope, &file)?;
+    check_threshold(&file, &envelope.canonical, &envelope.signatures, role, keys)?;
+    Ok(Some(Verified {
+        raw: raw.clone(),
+        value,
+    }))
 }
 
 /// Checks a top-level or delegated Targets file (5.4.4.6 steps common to both).

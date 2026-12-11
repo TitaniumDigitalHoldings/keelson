@@ -15,5 +15,6 @@ mod freeze;
 mod kit;
 mod mismatch;
 mod mix_and_match;
+mod restart;
 mod rollback;
 mod signatures;

@@ -37,7 +37,7 @@ mod time;
 mod vehicle;
 
 pub use canonical::{encode as canonical_json, FloatNotAllowed};
-pub use client::{ApprovedImage, Client, Outcome};
+pub use client::{ApprovedImage, Client, Outcome, SavedState};
 pub use error::{Attack, Error};
 pub use hash::{HashAlgorithm, Hashes};
 pub use ids::{EcuSerial, HardwareId};
