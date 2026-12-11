@@ -22,6 +22,8 @@ car() { scripts/vm.sh ssh "$@"; }
         echo "-- current -> $(car readlink /data/keelson/current); the service says: $(car tail -n 1 /data/dashboard/dashboard.log)"
     done
     echo
-    echo "== SLM's view of the service"
-    car slog2info | grep -E "Component 'dashboard'" | grep -E "START|died|DEATH|restart" | tail -n 12
+    echo "== What the service printed, in order (repeated lines counted)"
+    car cat /data/dashboard/dashboard.log | uniq -c
+    echo
+    echo "== Times SLM started the service's launcher: $(car slog2info | grep -c "\[START\] Component 'dashboard'")"
 } 2>&1 | tee results/qnx-demo-timeline.log
