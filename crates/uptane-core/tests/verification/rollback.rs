@@ -3,11 +3,11 @@
 //! metadata and by release counters that never go down.
 
 use serde_json::json;
-use uptane_core::{Attack, Client, Error, Outcome};
+use uptane_core::{Attack, Client, Error, InstalledImage, Outcome};
 
 use crate::kit::{
-    director_target, ecu, image_target, now, refused, scenario, sign, Key, Repo, Server, DASH_ECU,
-    DASH_HW, DASH_V2, DASH_V3, VIN,
+    director_target, ecu, hashes_of, image_target, now, refused, scenario, sign, Key, Repo, Server,
+    DASH_ECU, DASH_HW, DASH_V2, DASH_V3, VIN,
 };
 
 /// The scenario with Director and Image metadata at version 2 trusted.
@@ -308,4 +308,33 @@ fn a_missing_release_counter_cannot_undercut_an_installed_one() {
             ..
         }
     ));
+}
+
+#[test]
+fn an_install_recorded_after_a_restart_still_cannot_go_down() {
+    let (mut server, mut client) = scenario();
+    install_dashboard_v3(&mut server, &mut client);
+    let v2 = InstalledImage::new("dashboard-v2.img", 28, hashes_of(DASH_V2), 2);
+    let error = client
+        .record_installed_image(&ecu(DASH_ECU), v2)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::ReleaseCounterRollback {
+            installed: 3,
+            received: 2,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn an_install_recorded_after_a_restart_raises_the_floor() {
+    // The platform confirms dashboard v3 from its own record; a Director
+    // that then assigns v2 again is refused as a rollback.
+    let (mut server, mut client) = scenario();
+    let v3 = InstalledImage::new("dashboard-v3.img", 28, hashes_of(DASH_V3), 3);
+    client.record_installed_image(&ecu(DASH_ECU), v3).unwrap();
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(error.attack(), Some(Attack::Rollback));
 }

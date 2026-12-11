@@ -120,27 +120,43 @@ impl Client {
     /// and [`Error::ReleaseCounterRollback`] if the ECU already runs an
     /// image with a higher release counter.
     pub fn record_installed(&mut self, image: &ApprovedImage) -> Result<(), Error> {
-        if let Some(current) = self.vehicle.installed(&image.ecu) {
-            if image.release_counter < current.release_counter() {
-                return Err(Error::ReleaseCounterRollback {
-                    ecu: image.ecu.clone(),
-                    installed: current.release_counter(),
-                    received: image.release_counter,
-                });
-            }
-        }
         let installed = InstalledImage::new(
             &image.filename,
             image.length,
             image.hashes.clone(),
             image.release_counter,
         );
-        if !self.vehicle.set_installed(&image.ecu, installed) {
-            return Err(Error::UnknownEcu {
-                ecu: image.ecu.clone(),
-            });
+        self.record_installed_image(&image.ecu, installed)
+    }
+
+    /// Records that ECU `ecu` now runs `image`, with the same checks as
+    /// [`Client::record_installed`]. For a platform that confirms an install
+    /// after the client that approved it is gone, for example when the new
+    /// image proves itself healthy after a restart; the platform keeps its
+    /// own record of the approved image until then.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Client::record_installed`].
+    pub fn record_installed_image(
+        &mut self,
+        ecu: &EcuSerial,
+        image: InstalledImage,
+    ) -> Result<(), Error> {
+        if let Some(current) = self.vehicle.installed(ecu) {
+            if image.release_counter() < current.release_counter() {
+                return Err(Error::ReleaseCounterRollback {
+                    ecu: ecu.clone(),
+                    installed: current.release_counter(),
+                    received: image.release_counter(),
+                });
+            }
         }
-        self.raise_release_floor(&image.ecu, image.release_counter);
+        let counter = image.release_counter();
+        if !self.vehicle.set_installed(ecu, image) {
+            return Err(Error::UnknownEcu { ecu: ecu.clone() });
+        }
+        self.raise_release_floor(ecu, counter);
         Ok(())
     }
 

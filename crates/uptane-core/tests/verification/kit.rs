@@ -7,8 +7,8 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256, Sha512};
 use uptane_core::{
-    canonical_json, Client, EcuSerial, Error, FetchError, Fetcher, HardwareId, MetadataFile,
-    Outcome, RepositoryKind, UtcTime, Vehicle,
+    canonical_json, Client, EcuSerial, Error, FetchError, Fetcher, HardwareId, HashAlgorithm,
+    Hashes, MetadataFile, Outcome, RepositoryKind, UtcTime, Vehicle,
 };
 
 pub const EXPIRES: &str = "2027-01-01T00:00:00Z";
@@ -92,6 +92,15 @@ pub fn hashes(content: &[u8]) -> Value {
         "sha256": hex(&Sha256::digest(content)),
         "sha512": hex(&Sha512::digest(content)),
     })
+}
+
+/// The same hashes as the core sees them, for images a test records as installed.
+pub fn hashes_of(content: &[u8]) -> Hashes {
+    Hashes::new([
+        (HashAlgorithm::Sha256, Sha256::digest(content).to_vec()),
+        (HashAlgorithm::Sha512, Sha512::digest(content).to_vec()),
+    ])
+    .unwrap()
 }
 
 /// An Image repository entry for `content`, built for `hardware`.
