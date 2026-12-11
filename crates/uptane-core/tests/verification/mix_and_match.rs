@@ -5,7 +5,9 @@
 use serde_json::json;
 use uptane_core::{Attack, Error};
 
-use crate::kit::{director_target, now, refused, scenario, sign, Key, DASH_ECU, DASH_HW, DASH_V2};
+use crate::kit::{
+    director_target, hashes, now, refused, scenario, sign, Key, DASH_ECU, DASH_HW, DASH_V2, EXPIRES,
+};
 
 fn inconsistency(error: &Error) -> (&str, &str) {
     match error {
@@ -99,5 +101,33 @@ fn refuses_a_delegated_role_the_snapshot_does_not_list() {
     assert_eq!(
         inconsistency(&error),
         ("Image unlisted.json", "is not listed in snapshot.json")
+    );
+}
+
+#[test]
+fn refuses_targets_the_snapshot_hashes_do_not_describe() {
+    // The Snapshot binds Targets by hash as well as version: a different
+    // Targets file of the same version, even validly signed, is refused.
+    let (mut server, mut client) = scenario();
+    let targets = server.director.file("targets.json");
+    let snapshot = json!({
+        "_type": "snapshot", "version": 2, "expires": EXPIRES,
+        "meta": {"targets.json": {"version": 1, "length": targets.len(), "hashes": hashes(&targets)}}
+    });
+    let snapshot_key = server.director.snapshot_key.clone();
+    let snapshot_bytes = sign(&snapshot, &[&snapshot_key]);
+    server.director.publish_timestamp(2, &snapshot_bytes, 2);
+    server.director.put("snapshot.json", snapshot_bytes);
+    let targets_key = server.director.targets_key.clone();
+    server.director.resign("targets.json", &targets_key, |t| {
+        t["targets"] = json!({});
+    });
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        inconsistency(&error),
+        (
+            "Director targets.json",
+            "does not match the length or hashes listed in snapshot.json"
+        )
     );
 }

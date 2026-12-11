@@ -322,3 +322,19 @@ fn refuses_a_director_with_even_an_empty_delegations_section() {
         Error::DirectorDelegates
     );
 }
+
+#[test]
+fn refuses_an_image_repository_entry_that_names_no_hardware() {
+    let (mut server, mut client) = scenario();
+    let mut target = image_target(DASH_V2, DASH_HW, 2);
+    target["custom"]
+        .as_object_mut()
+        .unwrap()
+        .remove("hardwareIds");
+    server.image.publish(json!({"dashboard-v2.img": target}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        mismatch_reason(&error),
+        "the Image repository does not approve it for hardware dash-hw"
+    );
+}

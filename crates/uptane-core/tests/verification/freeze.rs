@@ -5,7 +5,7 @@
 use serde_json::json;
 use uptane_core::{Attack, Error, UtcTime};
 
-use crate::kit::{after_expiry, now, refused, scenario, VIN};
+use crate::kit::{after_expiry, now, refused, scenario, sign, VIN};
 
 const PAST: &str = "2026-12-01T00:00:00Z";
 
@@ -101,4 +101,15 @@ fn refuses_empty_director_metadata_that_names_no_vehicle() {
     server.director.publish(json!({}));
     let error = refused(client.update(&mut server, now()));
     assert!(matches!(error, Error::VehicleMismatch { .. }));
+}
+
+#[test]
+fn refuses_an_expired_image_root() {
+    let (mut server, mut client) = scenario();
+    let root_key = server.image.root_keys[0].clone();
+    let mut signed = server.image.root_signed(2);
+    signed["expires"] = json!(PAST);
+    server.image.put("2.root.json", sign(&signed, &[&root_key]));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(expired_file(&error), "Image 2.root.json");
 }

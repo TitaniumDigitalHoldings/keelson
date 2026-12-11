@@ -1,5 +1,6 @@
 //! Endless data attacks (Uptane 4.3.3): more data than any valid file can
-//! hold. Refused by byte limits on every file and count limits on loops.
+//! hold. Refused by byte limits on metadata and images, and count limits
+//! on loops.
 //! The test server ignores the byte limit it is given, as a hostile mirror
 //! would, so these tests show the client enforcing it on its own.
 
@@ -107,4 +108,34 @@ fn cuts_off_an_image_longer_than_its_metadata() {
     check.update(DASH_V2).unwrap();
     let error = check.update(b"...and the rest of the disk").unwrap_err();
     assert_eq!(error.attack(), Some(Attack::EndlessData));
+}
+
+#[test]
+fn refuses_an_oversized_root() {
+    let (mut server, mut client) = scenario();
+    let root_key = server.director.root_keys[0].clone();
+    let mut signed = server.director.root_signed(2);
+    signed["padding"] = json!("x".repeat(Limits::default().root_bytes));
+    server
+        .director
+        .put("2.root.json", sign(&signed, &[&root_key]));
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(&error, Error::TooLarge { file, .. } if file == "Director 2.root.json"));
+}
+
+#[test]
+fn refuses_targets_over_the_limit_when_the_snapshot_lists_no_length() {
+    let (mut server, client) = scenario();
+    let mut client = client.with_limits(Limits {
+        targets_bytes: 256,
+        ..Limits::default()
+    });
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::TooLarge {
+            file: "Director targets.json".to_owned(),
+            limit: 256,
+        }
+    );
 }

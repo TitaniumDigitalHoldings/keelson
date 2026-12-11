@@ -281,3 +281,31 @@ fn refuses_to_record_an_older_install() {
         }
     ));
 }
+
+#[test]
+fn a_missing_release_counter_cannot_undercut_an_installed_one() {
+    // Missing means 0, so it can never slip under an installed counter.
+    let (mut server, mut client) = scenario();
+    install_dashboard_v3(&mut server, &mut client);
+    let mut image = image_target(DASH_V2, DASH_HW, 0);
+    image["custom"]
+        .as_object_mut()
+        .unwrap()
+        .remove("releaseCounter");
+    server.image.publish(json!({"dashboard-v2.img": image}));
+    let mut target = director_target(DASH_V2, DASH_ECU, DASH_HW, 0);
+    target["custom"]
+        .as_object_mut()
+        .unwrap()
+        .remove("releaseCounter");
+    server.director.publish(json!({"dashboard-v2.img": target}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(
+        error,
+        Error::ReleaseCounterRollback {
+            installed: 3,
+            received: 0,
+            ..
+        }
+    ));
+}

@@ -228,3 +228,56 @@ fn base64(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[test]
+fn forgets_old_snapshot_after_its_key_rotates() {
+    // As for the timestamp key: an attacker holding the old Snapshot and
+    // Timestamp keys pushed both to version 1000; after rotation the
+    // repository's normal versions are accepted again.
+    let (mut server, mut client) = scenario();
+    server.director.publish_snapshot_and_timestamp(1000, 1);
+    client.update(&mut server, now()).unwrap();
+
+    let old_root = server.director.root_keys[0].clone();
+    server.director.snapshot_key = Key::new(52);
+    server.director.publish_root(&[&old_root]);
+    server.director.publish_snapshot_and_timestamp(2, 1);
+    assert!(client.update(&mut server, now()).is_ok());
+}
+
+#[test]
+fn follows_an_image_repository_root_rotation() {
+    let (mut server, mut client) = scenario();
+    let old_root = server.image.root_keys[0].clone();
+    let new_root = Key::new(53);
+    server.image.root_keys = vec![new_root.clone()];
+    server.image.timestamp_key = Key::new(54);
+    server.image.publish_root(&[&old_root, &new_root]);
+    server
+        .image
+        .publish(json!({"dashboard-v2.img": image_target(DASH_V2, DASH_HW, 2)}));
+    approved(client.update(&mut server, now()).unwrap());
+    assert!(server.requests.contains(&"Image 3.root.json".to_owned()));
+}
+
+#[test]
+fn a_missing_release_counter_counts_as_zero() {
+    // aktualizr writes no release counter (DECISIONS D8).
+    let (mut server, mut client) = scenario();
+    let mut image = image_target(DASH_V2, DASH_HW, 0);
+    image["custom"]
+        .as_object_mut()
+        .unwrap()
+        .remove("releaseCounter");
+    let mut director = director_target(DASH_V2, DASH_ECU, DASH_HW, 0);
+    director["custom"]
+        .as_object_mut()
+        .unwrap()
+        .remove("releaseCounter");
+    server.image.publish(json!({"dashboard-v2.img": image}));
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director}));
+    let images = approved(client.update(&mut server, now()).unwrap());
+    assert_eq!(images[0].release_counter(), 0);
+}
