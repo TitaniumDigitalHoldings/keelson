@@ -10,8 +10,9 @@ use crate::time::UtcTime;
 enum Search {
     Found(Target),
     NotFound,
-    /// A terminating delegation that covers the image did not have it, so
-    /// the search must not look anywhere else (5.4.4.7 step 3).
+    /// A file reached through a terminating delegation did not list the
+    /// image, so the search ends without looking anywhere else, not even at
+    /// that file's own delegations (5.4.4.7 step 3, DECISIONS D8).
     Stop,
 }
 
@@ -40,7 +41,7 @@ pub(crate) fn find_image(
         hardware_id,
         visited: 0,
     };
-    match search.search(&top)? {
+    match search.search(&top, false)? {
         Search::Found(target) => Ok(target),
         Search::NotFound | Search::Stop => Err(Error::ImageNotFound {
             filename: filename.to_owned(),
@@ -59,10 +60,14 @@ struct Searcher<'a> {
 }
 
 impl Searcher<'_> {
-    fn search(&mut self, targets: &Targets) -> Result<Search, Error> {
+    fn search(&mut self, targets: &Targets, via_terminating: bool) -> Result<Search, Error> {
         // Step 2: this file has the image.
         if let Some(target) = targets.targets.get(self.filename) {
             return Ok(Search::Found(target.clone()));
+        }
+        // Step 3: reached through a terminating delegation without the image.
+        if via_terminating {
+            return Ok(Search::Stop);
         }
         let Some(delegations) = &targets.delegations else {
             return Ok(Search::NotFound);
@@ -86,10 +91,9 @@ impl Searcher<'_> {
                 role,
                 &delegations.keys,
             )?;
-            match self.search(&child)? {
+            match self.search(&child, role.terminating)? {
                 Search::Found(target) => return Ok(Search::Found(target)),
                 Search::Stop => return Ok(Search::Stop),
-                Search::NotFound if role.terminating => return Ok(Search::Stop),
                 Search::NotFound => {}
             }
         }

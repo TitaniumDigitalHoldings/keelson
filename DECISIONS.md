@@ -72,6 +72,8 @@ The brief asked us to choose between the `tuf` crate (rust-tuf), the `tough` cra
 
 **Delegation paths.** Delegation path patterns support `*` (any run of characters except `/`) and `?` (one character except `/`), as the TUF spec describes. aktualizr matches with `fnmatch` without the path flag, where `*` also crosses `/`. Where they differ, our rule is stricter, so a mismatch fails closed (the image is not found) rather than approving something.
 
+**Terminating delegations.** We follow Uptane 5.4.4.7 in its literal order: a file reached through a terminating delegation that does not list the image ends the search, without following that file's own delegations (step 3 comes before step 4). TUF clients search the terminating role's delegations first. For a carmaker the difference matters only when a terminating role delegates further.
+
 **Not supported, rejected on sight:** multi-role delegations (Uptane 5.4.4.8), hashed-bin delegations (`path_hash_prefixes`), encrypted images. Each would be added with its own tests if a demo scenario needs it.
 
 ## D9. Stored metadata, early stops, and what survives a failed cycle

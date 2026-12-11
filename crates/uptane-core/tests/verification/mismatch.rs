@@ -7,8 +7,8 @@ use serde_json::json;
 use uptane_core::{Attack, Error, Outcome};
 
 use crate::kit::{
-    client_for, director_target, ecu, hardware, image_target, now, refused, scenario, Key, Server,
-    BRAKE_ECU, BRAKE_HW, BRAKE_V5, DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
+    client_for, director_target, ecu, hardware, image_target, now, refused, scenario, sign, Key,
+    Server, BRAKE_ECU, BRAKE_HW, BRAKE_V5, DASH_ECU, DASH_HW, DASH_V2, DASH_V3, EXPIRES,
 };
 
 fn mismatch_reason(error: &Error) -> &str {
@@ -230,4 +230,47 @@ fn every_listed_image_is_cross_checked_not_only_new_ones() {
             filename: "dashboard-v2.img".to_owned()
         }
     );
+}
+
+#[test]
+fn a_terminating_role_does_not_pass_the_search_to_its_own_delegations() {
+    // Uptane 5.4.4.7 checks "reached through a terminating delegation"
+    // (step 3) before following that file's delegations (step 4), so an
+    // image held only by the terminating role's sub-delegate is not found.
+    let (mut server, mut client) = scenario();
+    let supplier = Key::new(40);
+    let sub = Key::new(42);
+    server.image.publish_delegated(
+        "sub-supplier",
+        1,
+        json!({"dashboard-v3.img": image_target(DASH_V3, DASH_HW, 3)}),
+        &[&sub],
+    );
+    let supplier_targets = json!({
+        "_type": "targets", "version": 1, "expires": EXPIRES, "targets": {},
+        "delegations": {
+            "keys": {sub.id.clone(): sub.public_json()},
+            "roles": [{"name": "sub-supplier", "keyids": [sub.id.clone()], "threshold": 1,
+                       "paths": ["*"], "terminating": false}]
+        }
+    });
+    server
+        .image
+        .put("supplier.json", sign(&supplier_targets, &[&supplier]));
+    server.image.delegated.insert("supplier".to_owned(), 1);
+    server.image.publish_with(json!({}), |t| {
+        t["delegations"] = json!({
+            "keys": {supplier.id.clone(): supplier.public_json()},
+            "roles": [{"name": "supplier", "keyids": [supplier.id.clone()], "threshold": 1,
+                       "paths": ["*"], "terminating": true}]
+        });
+    });
+    server
+        .director
+        .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(error, Error::ImageNotFound { .. }));
+    assert!(!server
+        .requests
+        .contains(&"Image sub-supplier.json".to_owned()));
 }
