@@ -1,0 +1,208 @@
+//! The Director and the Image repository must agree on every image
+//! (Uptane 5.4.4.2 steps 10 to 12), and the Director must follow its own
+//! rules (5.4.4.6). One compromised repository is not enough to install
+//! anything.
+
+use serde_json::json;
+use uptane_core::{Attack, Error};
+
+use crate::kit::{
+    client_for, director_target, ecu, hardware, image_target, now, refused, scenario, Key, Server,
+    BRAKE_HW, DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
+};
+
+fn mismatch_reason(error: &Error) -> &str {
+    match error {
+        Error::RepositoryMismatch { reason, .. } => reason,
+        other => panic!("expected a repository mismatch, got {other}"),
+    }
+}
+
+#[test]
+fn refuses_when_the_director_names_other_bytes() {
+    // A compromised Director points the ECU at different bytes under the
+    // name of an approved image.
+    let (mut server, mut client) = scenario();
+    let mut target = director_target(DASH_V3, DASH_ECU, DASH_HW, 2);
+    target["length"] = json!(DASH_V2.len());
+    server.director.publish(json!({"dashboard-v2.img": target}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(mismatch_reason(&error), "the hashes differ");
+    assert_eq!(error.attack(), Some(Attack::ArbitrarySoftware));
+}
+
+#[test]
+fn refuses_when_lengths_differ() {
+    let (mut server, mut client) = scenario();
+    let mut target = director_target(DASH_V2, DASH_ECU, DASH_HW, 2);
+    target["length"] = json!(DASH_V2.len() + 1);
+    server.director.publish(json!({"dashboard-v2.img": target}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(mismatch_reason(&error).starts_with("length"));
+}
+
+#[test]
+fn refuses_when_release_counters_differ() {
+    let (mut server, mut client) = scenario();
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 7)}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(mismatch_reason(&error).starts_with("release counter 7"));
+}
+
+#[test]
+fn refuses_when_the_image_repository_approves_other_hardware() {
+    let (mut server, mut client) = scenario();
+    server
+        .image
+        .publish(json!({"dashboard-v2.img": image_target(DASH_V2, BRAKE_HW, 2)}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        mismatch_reason(&error),
+        "the Image repository does not approve it for hardware dash-hw"
+    );
+}
+
+#[test]
+fn refuses_an_image_the_image_repository_never_signed() {
+    let (mut server, mut client) = scenario();
+    server
+        .director
+        .publish(json!({"backdoor.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::ImageNotFound {
+            filename: "backdoor.img".to_owned()
+        }
+    );
+    assert_eq!(error.attack(), Some(Attack::ArbitrarySoftware));
+}
+
+#[test]
+fn refuses_an_ecu_that_is_not_in_this_vehicle() {
+    let (mut server, mut client) = scenario();
+    server.director.publish(
+        json!({"dashboard-v2.img": director_target(DASH_V2, "other-car-ecu", DASH_HW, 2)}),
+    );
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::UnknownEcu {
+            ecu: ecu("other-car-ecu")
+        }
+    );
+}
+
+#[test]
+fn refuses_an_image_for_the_wrong_hardware() {
+    let (mut server, mut client) = scenario();
+    server
+        .director
+        .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, BRAKE_HW, 2)}));
+    let error = refused(client.update(&mut server, now()));
+    assert_eq!(
+        error,
+        Error::HardwareMismatch {
+            ecu: ecu(DASH_ECU),
+            expected: hardware(DASH_HW),
+            received: hardware(BRAKE_HW),
+        }
+    );
+}
+
+#[test]
+fn refuses_a_director_that_delegates() {
+    let (mut server, mut client) = scenario();
+    let other = Key::new(80);
+    server.director.publish_with(
+        json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}),
+        |t| {
+            t["delegations"] = json!({
+                "keys": {other.id.clone(): other.public_json()},
+                "roles": [{"name": "helper", "keyids": [other.id.clone()], "threshold": 1,
+                           "paths": ["*"], "terminating": false}]
+            });
+        },
+    );
+    assert_eq!(
+        refused(client.update(&mut server, now())),
+        Error::DirectorDelegates
+    );
+}
+
+#[test]
+fn refuses_a_director_target_that_names_no_ecu() {
+    let (mut server, mut client) = scenario();
+    let mut target = director_target(DASH_V2, DASH_ECU, DASH_HW, 2);
+    target["custom"] = json!({"releaseCounter": 2});
+    server.director.publish(json!({"dashboard-v2.img": target}));
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(error, Error::Malformed { reason, .. } if reason.contains("names no ECU")));
+}
+
+/// Image repository with two supplier delegations covering dashboard
+/// images: `first` is listed first, `second` holds dashboard v3.
+fn two_suppliers(first_terminating: bool, first_hardware: &str) -> Server {
+    let (mut server, _) = scenario();
+    let first = Key::new(40);
+    let second = Key::new(41);
+    server
+        .image
+        .publish_delegated("first-supplier", 1, json!({}), &[&first]);
+    server.image.publish_delegated(
+        "second-supplier",
+        1,
+        json!({"dashboard-v3.img": image_target(DASH_V3, DASH_HW, 3)}),
+        &[&second],
+    );
+    server.image.publish_with(json!({}), |t| {
+        t["delegations"] = json!({
+            "keys": {first.id.clone(): first.public_json(), second.id.clone(): second.public_json()},
+            "roles": [
+                {"name": "first-supplier", "keyids": [first.id.clone()], "threshold": 1,
+                 "paths": ["dashboard-*"], "hardwareIds": [first_hardware],
+                 "terminating": first_terminating},
+                {"name": "second-supplier", "keyids": [second.id.clone()], "threshold": 1,
+                 "paths": ["dashboard-*"], "terminating": false}
+            ]
+        });
+    });
+    server
+        .director
+        .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
+    server
+}
+
+#[test]
+fn a_terminating_delegation_ends_the_search() {
+    // 5.4.4.7 step 3: the first supplier is terminating for dashboard
+    // images and does not list v3, so the second supplier is never asked.
+    let mut server = two_suppliers(true, DASH_HW);
+    let mut client = client_for(&server);
+    let error = refused(client.update(&mut server, now()));
+    assert!(matches!(error, Error::ImageNotFound { .. }));
+    assert!(!server
+        .requests
+        .contains(&"Image second-supplier.json".to_owned()));
+}
+
+#[test]
+fn a_non_terminating_delegation_lets_the_search_continue() {
+    let mut server = two_suppliers(false, DASH_HW);
+    let mut client = client_for(&server);
+    assert!(client.update(&mut server, now()).is_ok());
+}
+
+#[test]
+fn a_delegation_for_other_hardware_does_not_apply() {
+    // The terminating first supplier only covers brake hardware, so it is
+    // skipped for a dashboard image and the second supplier is used.
+    let mut server = two_suppliers(true, BRAKE_HW);
+    let mut client = client_for(&server);
+    assert!(client.update(&mut server, now()).is_ok());
+    assert!(!server
+        .requests
+        .contains(&"Image first-supplier.json".to_owned()));
+}

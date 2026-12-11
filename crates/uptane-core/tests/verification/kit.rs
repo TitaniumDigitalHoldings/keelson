@@ -321,6 +321,16 @@ pub fn hardware(id: &str) -> HardwareId {
     HardwareId::new(id).unwrap()
 }
 
+/// A fresh client trusting the Root files `server` publishes as version 1.
+pub fn client_for(server: &Server) -> Client {
+    Client::new(
+        &server.director.initial_root(),
+        &server.image.initial_root(),
+        vehicle(),
+    )
+    .unwrap()
+}
+
 /// The everyday case: the Image repository holds dashboard v2, and the
 /// Director assigns it to the dashboard ECU.
 pub fn scenario() -> (Server, Client) {
