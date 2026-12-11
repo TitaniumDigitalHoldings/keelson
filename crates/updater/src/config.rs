@@ -32,8 +32,6 @@ pub struct Config {
     pub timeout: Duration,
     /// How long a newly installed image has to report itself healthy.
     pub trial: Duration,
-    /// The SLM component that runs the installed image.
-    pub component: String,
 }
 
 /// A configuration file that is not valid.
@@ -98,7 +96,6 @@ impl Config {
             state_dir: text("state_dir")?.into(),
             timeout: seconds("timeout_seconds")?,
             trial: seconds("trial_seconds")?,
-            component: text("component")?,
         })
     }
 }
@@ -119,8 +116,7 @@ pub(crate) mod tests {
             "image_root": "/etc/keelson/image-root.json",
             "state_dir": "/data/keelson",
             "timeout_seconds": 10,
-            "trial_seconds": 15,
-            "component": "dashboard"
+            "trial_seconds": 15
         })
     }
 

@@ -13,16 +13,17 @@ use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use updater::{Config, Slm, Updater};
+use updater::{Config, ServiceAccount, Updater};
 
 /// The agent behind the C handle.
 pub struct Keelson {
-    updater: Updater<Slm>,
+    updater: Updater<ServiceAccount>,
 }
 
-/// Opens the agent from the configuration file at `config_path`. On
-/// failure returns null and writes a NUL-terminated reason into `error`
-/// (at most `error_len` bytes, truncated if needed).
+/// Opens the agent from the configuration file at `config_path`, for a
+/// service that runs as `service_uid`:`service_gid`. On failure returns
+/// null and writes a NUL-terminated reason into `error` (at most
+/// `error_len` bytes, truncated if needed).
 ///
 /// # Safety
 ///
@@ -31,6 +32,8 @@ pub struct Keelson {
 #[no_mangle]
 pub unsafe extern "C" fn keelson_open(
     config_path: *const c_char,
+    service_uid: c_int,
+    service_gid: c_int,
     error: *mut c_char,
     error_len: usize,
 ) -> *mut Keelson {
@@ -41,7 +44,11 @@ pub unsafe extern "C" fn keelson_open(
     }
     // SAFETY: checked non-null above; the caller guarantees NUL termination.
     let path = unsafe { CStr::from_ptr(config_path) };
-    match open(path) {
+    let service = ServiceAccount {
+        uid: service_uid,
+        gid: service_gid,
+    };
+    match open(path, service) {
         Ok(updater) => Box::into_raw(Box::new(Keelson { updater })),
         Err(reason) => {
             // SAFETY: as above.
@@ -51,13 +58,13 @@ pub unsafe extern "C" fn keelson_open(
     }
 }
 
-fn open(path: &CStr) -> Result<Updater<Slm>, String> {
+fn open(path: &CStr, service: ServiceAccount) -> Result<Updater<ServiceAccount>, String> {
     let path = path
         .to_str()
         .map_err(|_| "configuration path is not UTF-8".to_owned())?;
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let config = Config::parse(&bytes).map_err(|e| e.to_string())?;
-    Updater::open(config, Slm).map_err(|e| e.to_string())
+    Updater::open(config, service).map_err(|e| e.to_string())
 }
 
 /// Runs one update check. Returns 0 when the check ran (its outcome is in
@@ -215,7 +222,15 @@ mod tests {
         let mut error = [0_u8; 128];
         let path = c"/nonexistent/keelson.json";
         // SAFETY: `path` is NUL-terminated and `error` has 128 writable bytes.
-        let handle = unsafe { keelson_open(path.as_ptr(), error.as_mut_ptr().cast(), error.len()) };
+        let handle = unsafe {
+            keelson_open(
+                path.as_ptr(),
+                62,
+                62,
+                error.as_mut_ptr().cast(),
+                error.len(),
+            )
+        };
         assert!(handle.is_null());
         assert!(read_c_string(&error).starts_with("/nonexistent/keelson.json: "));
     }
@@ -233,7 +248,7 @@ mod tests {
                 0
             );
             keelson_close(ptr::null_mut());
-            assert!(keelson_open(ptr::null(), ptr::null_mut(), 0).is_null());
+            assert!(keelson_open(ptr::null(), 62, 62, ptr::null_mut(), 0).is_null());
         }
     }
 }

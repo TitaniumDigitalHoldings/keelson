@@ -3,9 +3,10 @@
 //! itself healthy (DECISIONS D23).
 
 use std::fmt;
-use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
+use std::process::Command;
 
 use uptane_core::{
     ApprovedImage, Client, Error, FetchError, Fetcher, MetadataFile, Outcome, RepositoryKind,
@@ -19,22 +20,49 @@ use crate::state::{Image, State, StateError, Trial};
 
 /// Restarts the service that runs the installed image.
 pub trait Services {
-    /// Restarts `component`.
+    /// Makes the service start again from `current`.
     ///
     /// # Errors
     ///
-    /// Any failure to reach the service manager.
-    fn restart(&mut self, component: &str) -> io::Result<()>;
+    /// Any failure to stop the running service.
+    fn restart(&mut self) -> io::Result<()>;
 }
 
-/// The QNX System Launch and Monitor, through its command path `/dev/slm`.
-#[derive(Debug, Default)]
-pub struct Slm;
+/// The service's own account. Restarting sends SIGHUP to every process of
+/// that account, as that account: the image running now ends, and the
+/// service's launcher, which SLM keeps running, starts the image `current`
+/// points at (DECISIONS D25). The agent never needs root for this, and can
+/// signal no other account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceAccount {
+    /// The service's user ID (a C `int`, as QNX's `uid_t` is signed).
+    pub uid: i32,
+    /// The service's group ID.
+    pub gid: i32,
+}
 
-impl Services for Slm {
-    fn restart(&mut self, component: &str) -> io::Result<()> {
-        let mut slm = OpenOptions::new().write(true).open("/dev/slm")?;
-        slm.write_all(format!("restart {component}").as_bytes())
+impl Services for ServiceAccount {
+    fn restart(&mut self) -> io::Result<()> {
+        // std takes IDs as i32 on QNX, where this is the identity, and as u32
+        // on other systems, where a negative ID is refused.
+        let out_of_range = |_| io::Error::new(io::ErrorKind::InvalidInput, "negative account ID");
+        let uid = self.uid.try_into().map_err(out_of_range)?;
+        let gid = self.gid.try_into().map_err(out_of_range)?;
+        // `kill -1` reaches every process this account may signal, which on
+        // QNX includes the sending shell itself, so the shell ignores SIGHUP.
+        let status = Command::new("/bin/sh")
+            .args(["-c", "trap '' HUP; kill -s HUP -- -1"])
+            .uid(uid)
+            .gid(gid)
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "kill as uid {} {status}",
+                self.uid
+            )))
+        }
     }
 }
 
@@ -344,7 +372,7 @@ impl<S: Services> Updater<S> {
     /// noted but not fatal: if the new image never runs, its trial times out
     /// and the previous image comes back.
     fn restart_service(&mut self) -> Result<(), AgentError> {
-        if let Err(error) = self.services.restart(&self.config.component) {
+        if let Err(error) = self.services.restart() {
             self.state.last_event = format!("{}; restart failed: {error}", self.state.last_event);
             self.save()?;
         }

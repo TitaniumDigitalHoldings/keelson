@@ -15,7 +15,7 @@ mod state;
 #[cfg(test)]
 mod testing;
 
-pub use agent::{AgentError, Event, Services, Slm, Updater};
+pub use agent::{AgentError, Event, ServiceAccount, Services, Updater};
 pub use config::{Config, ConfigError};
 pub use http::{Endpoint, HttpError};
 pub use slots::{Slots, WriteError};

@@ -2,14 +2,14 @@
   <SLM:component name="keelsond">
     <SLM:depend>root-fs</SLM:depend>
     <SLM:command>/system/bin/keelsond</SLM:command>
-    <SLM:args>-u 61 -g 61 -s 62</SLM:args>
+    <SLM:args>-u 61 -g 61 -s 62:62</SLM:args>
     <SLM:stderr>/data/keelsond.log</SLM:stderr>
     <SLM:waitfor wait="pathname">/dev/ota</SLM:waitfor>
   </SLM:component>
 
   <SLM:component name="dashboard">
     <SLM:depend>keelsond</SLM:depend>
-    <SLM:command>/data/keelson/current</SLM:command>
+    <SLM:command>/system/bin/keelson-launch</SLM:command>
     <SLM:user>62:62</SLM:user>
     <SLM:stdout iomode="a">/data/dashboard/dashboard.log</SLM:stdout>
     <SLM:repair backoff="2">restart</SLM:repair>

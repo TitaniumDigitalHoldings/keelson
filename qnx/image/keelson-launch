@@ -1,0 +1,13 @@
+#!/bin/sh
+# Keelson service launcher, part of the base system and never updated over
+# the air. SLM starts it as the service's account and restarts it if it ever
+# dies. It runs the image /data/keelson/current points at, and runs it again
+# whenever it ends: at once when the update agent sends SIGHUP to this
+# account (a new image was switched in), or after two seconds when the image
+# exits by itself, so a broken image cannot spin.
+trap 'restart=now' HUP
+while :; do
+    restart=
+    /data/keelson/current
+    [ "$restart" = now ] || sleep 2
+done

@@ -74,8 +74,8 @@ fn serve(files: Files) -> String {
 struct Restarts(Arc<Mutex<Vec<String>>>);
 
 impl Services for Restarts {
-    fn restart(&mut self, component: &str) -> io::Result<()> {
-        self.0.lock().unwrap().push(component.to_owned());
+    fn restart(&mut self) -> io::Result<()> {
+        self.0.lock().unwrap().push("restart".to_owned());
         Ok(())
     }
 }
@@ -150,7 +150,7 @@ impl Car {
                 "director_root": state_dir.join("director-root.json"),
                 "image_root": state_dir.join("image-root.json"),
                 "state_dir": state_dir,
-                "timeout_seconds": 5, "trial_seconds": 20, "component": "dashboard",
+                "timeout_seconds": 5, "trial_seconds": 20,
             })
             .to_string()
             .as_bytes(),

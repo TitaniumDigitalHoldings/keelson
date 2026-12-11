@@ -194,7 +194,7 @@ fn generate(out: &Path, images: &Images, server: &str, now: i64) -> Result<(), B
         &tampered,
     )?;
 
-    step(&www, "08-broken-update", "A genuine but broken update: v3 crashes on start. SLM restarts it; the trial fails; the car rolls back.", &director, &image)?;
+    step(&www, "08-broken-update", "A genuine but broken update: v3 exits with an error on start, never reports healthy, and the car rolls back on its own.", &director, &image)?;
 
     image.publish(catalogue(true))?;
     image.put("targets/dashboard-v4.img", images.v4.clone());
@@ -248,7 +248,6 @@ fn provision(
         "state_dir": state_dir,
         "timeout_seconds": 10,
         "trial_seconds": 20,
-        "component": "dashboard",
     });
     let installed = json!({
         "filename": "dashboard-v1.img",

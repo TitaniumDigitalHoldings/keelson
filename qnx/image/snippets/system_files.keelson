@@ -1,2 +1,4 @@
-# Keelson: the update agent (scripts/qnx-build.sh builds it).
+# Keelson: the update agent (scripts/qnx-build.sh builds it) and the launcher
+# SLM runs the updatable service through.
 [uid=0 gid=0 perms=0755] bin/keelsond=../../target/x86_64-pc-qnx/release/keelsond
+[uid=0 gid=0 perms=0755] bin/keelson-launch=../image/keelson-launch

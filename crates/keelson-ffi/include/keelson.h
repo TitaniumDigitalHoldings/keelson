@@ -10,9 +10,11 @@
 
 typedef struct Keelson Keelson;
 
-/* Opens the agent from its JSON configuration. Returns NULL on failure and
- * writes a NUL-terminated reason into error (error_len bytes at most). */
-Keelson *keelson_open(const char *config_path, char *error, size_t error_len);
+/* Opens the agent from its JSON configuration, for a service that runs as
+ * service_uid:service_gid. Returns NULL on failure and writes a
+ * NUL-terminated reason into error (error_len bytes at most). */
+Keelson *keelson_open(const char *config_path, int service_uid, int service_gid,
+                      char *error, size_t error_len);
 
 /* Runs one update check. 0: the check ran (see the status); -1: failure. */
 int keelson_check(Keelson *handle);

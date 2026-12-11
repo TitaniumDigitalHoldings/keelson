@@ -11,10 +11,11 @@
  * agent end a trial that missed its deadline, and giving up root once
  * /dev/ota is attached (DECISIONS D24).
  *
- * Usage: keelsond -u uid -g gid -s service_uid [-c config.json]
+ * Usage: keelsond -u uid -g gid -s service_uid:service_gid [-c config.json]
  */
 #include <errno.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,15 +163,29 @@ static int start_ticks(dispatch_t *dpp)
     return timer_settime(timer, 0, &period, NULL);
 }
 
-/* Becomes uid:gid and gives up every ability a root process would have, for
- * good. Called after /dev/ota is attached, which is the only step that needs
- * root. */
-static int drop_root(uid_t uid, gid_t gid)
+/* Becomes uid:gid for good. The one power kept is to become the service's
+ * account and no other, so the agent can end the service's processes and
+ * SLM restarts the service from the new image (DECISIONS D25). Every ability
+ * of the root domain is then denied and locked. Called after /dev/ota is
+ * attached, which is the only step that needs root. */
+static int drop_root(uid_t uid, gid_t gid, uid_t to_uid, gid_t to_gid)
 {
+    int rc = procmgr_ability(0,
+        PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SETUID,
+        PROCMGR_ADN_NONROOT | PROCMGR_AOP_SUBRANGE | PROCMGR_AOP_LOCK | PROCMGR_AID_SETUID,
+        (uint64_t)to_uid, (uint64_t)to_uid,
+        PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SETGID,
+        PROCMGR_ADN_NONROOT | PROCMGR_AOP_SUBRANGE | PROCMGR_AOP_LOCK | PROCMGR_AID_SETGID,
+        (uint64_t)to_gid, (uint64_t)to_gid,
+        PROCMGR_AID_EOL);
+    if (rc != EOK) {
+        errno = rc;
+        return -1;
+    }
     if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {
         return -1;
     }
-    int rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
+    rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
     if (rc != EOK) {
         errno = rc;
         return -1;
@@ -190,23 +205,36 @@ static int parse_id(const char *text, long *id)
     return 0;
 }
 
+/* Parses "uid:gid". */
+static int parse_account(const char *text, long *uid, long *gid)
+{
+    char part[16];
+    const char *colon = strchr(text, ':');
+    if (colon == NULL || (size_t)(colon - text) >= sizeof part) {
+        return -1;
+    }
+    memcpy(part, text, (size_t)(colon - text));
+    part[colon - text] = '\0';
+    return parse_id(part, uid) == 0 && parse_id(colon + 1, gid) == 0 ? 0 : -1;
+}
+
 static void usage(void)
 {
-    fprintf(stderr, "usage: keelsond -u uid -g gid -s service_uid [-c config.json]\n");
+    fprintf(stderr, "usage: keelsond -u uid -g gid -s service_uid:service_gid [-c config.json]\n");
     exit(EXIT_FAILURE);
 }
 
 int main(int argc, char **argv)
 {
     const char *config = "/data/keelson/config.json";
-    long uid = 0, gid = 0, service = 0;
+    long uid = 0, gid = 0, service = 0, service_gid = 0;
     int opt;
     while ((opt = getopt(argc, argv, "c:u:g:s:")) != -1) {
         switch (opt) {
         case 'c': config = optarg; break;
         case 'u': if (parse_id(optarg, &uid) == -1) usage(); break;
         case 'g': if (parse_id(optarg, &gid) == -1) usage(); break;
-        case 's': if (parse_id(optarg, &service) == -1) usage(); break;
+        case 's': if (parse_account(optarg, &service, &service_gid) == -1) usage(); break;
         default: usage();
         }
     }
@@ -240,13 +268,13 @@ int main(int argc, char **argv)
         perror("keelsond: timer");
         return EXIT_FAILURE;
     }
-    if (drop_root((uid_t)uid, (gid_t)gid) == -1) {
+    if (drop_root((uid_t)uid, (gid_t)gid, (uid_t)service, (gid_t)service_gid) == -1) {
         perror("keelsond: dropping root");
         return EXIT_FAILURE;
     }
 
     char error[256];
-    agent = keelson_open(config, error, sizeof error);
+    agent = keelson_open(config, (int)service, (int)service_gid, error, sizeof error);
     if (agent == NULL) {
         fprintf(stderr, "keelsond: %s\n", error);
         return EXIT_FAILURE;
