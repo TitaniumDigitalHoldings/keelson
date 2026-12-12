@@ -28,7 +28,7 @@ Keelson is an update agent for QNX OS 8.0.
 ## Evidence of QNX use
 
 See the "Evidence of QNX use" table at the top of the README: each QNX technology, the files that use it, and the log from the QNX target that proves it.
-- 201 tests pass on QNX OS 8.0 x86_64 in QEMU.
+- 203 tests pass on QNX OS 8.0 x86_64 in QEMU.
 - The full demo runs under the enforced policy: six attacks refused, an automatic rollback, and a verified signed report after every step.
 - keelsond runs clean under Valgrind and UndefinedBehaviorSanitizer on the target.
 
@@ -37,7 +37,7 @@ See the "Evidence of QNX use" table at the top of the README: each QNX technolog
 - **Restarting the service without root.** SLM accepts commands only from root and allows two recoveries a minute. A non-root agent needed another way to restart the service, which led to a small launcher that SLM supervises.
 - **Generating the policy.** On a policy-development image, QNX's generator grants abilities on demand. That exposed our first restart method, a `kill -1`, as far too broad; we replaced it with signalling one named process.
 - **Interop.** The tests against aktualizr's tool showed it keeps old assignments unless they are cleared, which yields two images for one ECU. Uptane forbids that, and both aktualizr's client and ours refuse it.
-- **Independent review.** A separate reviewer that did not write the code found, in three rounds, that a restart forgot rotated keys, that a power loss during a trial could let older software back in, and more. Each finding has a fix and a test, except one limit we document.
+- **Independent review.** A separate reviewer that did not write the code found, in four rounds, that a restart forgot rotated keys, that a power loss during a trial could let older software back in, and more. Each finding has a fix and a test, except one limit we document.
 
 ## Accomplishments that we're proud of
 
