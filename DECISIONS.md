@@ -256,3 +256,17 @@ A reviewer who had not written the code read the updater, the C interface, keels
 | Smaller points: a short download called an attack, partial downloads left behind, an empty pattern list accepted, a service account equal to the agent's accepted, seed files readable by all, an allocation per request, documentation that no longer matched | low, nits | Each fixed | `a_download_cut_short_is_not_called_an_attack`, `refuses_a_swapped_image_and_keeps_the_running_one`, and the files named above |
 
 **Re-check, same day.** The reviewer ported its probes to the reworked code and ran them again: H1, H2, H3, M1, M4, L1 and L4 closed. It found M2, M3 and L2 only partly closed (the rows above now describe the complete fixes) and three new problems, all fixed with tests: a service that could start from the old link before the agent fixed it (the first tick now restarts it), a second SIGHUP during a stop (ignored now), and trial windows that started again with every restart of the agent (three at most now). It also found the C checks that RULEBOOK S10 names run nowhere, the README out of date, and no script for the demo build; `demo/build.sh` now records the build, and the other two are tracked in the phase 2 report until done.
+
+## D28. A security policy, generated from the demo and enforced
+
+**Decision.** The demo image enforces a QNX security policy, `qnx/image/keelson.secpol` (mkqnximage `--secpol=secure`). Keelson's two SLM components run as their own types, `keelsond_t` and `dashboard_t`.
+
+**How it was made.** QNX's `secpolgenerate` ran on a development image (`VM_SECPOL=develop VM_POLICY=none scripts/vm.sh image`) while `demo/run-all.sh` played the whole demo. It records every ability, path attachment and channel connection each type uses. The result covers the whole system and is committed as generated, with a header that explains it.
+
+**What it says about Keelson.** `keelsond_t` may attach `/dev/ota` and no other path; once it has dropped root, its only privileged abilities are `setuid:62` and `setgid:62`. That is the design of D24 and D25, observed independently by QNX's own tool. `dashboard_t` has no privileged ability and may connect only to `keelsond_t` (to report health) and to the file system and pipe managers: not to the network.
+
+**What it stops.** Even root logged in over ssh may not signal the service's launcher (`demo/policy-check.sh`, `results/qnx-policy-check.log`). The whole demo runs under enforcement (the demo log's header names the image's policy).
+
+**Limits.** The policy allows what the demo did and refuses everything else, so the test binaries, which open loopback sockets and temporary files the demo never does, run on an image without it (`scripts/qnx-test.sh`). It governs abilities, path attachments and channel connections, not file permissions: root can still write the agent's state files. Production would add QNX's path trust or a read-only, integrity-checked system partition, and a policy reviewed rule by rule rather than generated.
+
+**Found on the way.** On the development image the generator grants abilities on demand, and the agent's first way of restarting the service, `kill -1` as the service's account, reached every process on the system. That is why the agent now signals one process named in a file (D25).

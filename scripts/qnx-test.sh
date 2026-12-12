@@ -1,5 +1,7 @@
 #!/bin/bash
 # Build the workspace tests for QNX OS 8.0 x86_64, run them on the QNX VM (scripts/vm.sh run),
+# built without the security policy (VM_SECPOL=no VM_POLICY=none scripts/vm.sh image): the
+# policy allows only what the demo does, and test binaries do more (DECISIONS D28),
 # and keep the full output in results/qnx-tests-x86_64.log. Exits non-zero if any test fails.
 set -euo pipefail
 

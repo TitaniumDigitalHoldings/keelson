@@ -44,5 +44,10 @@ while :; do
         killer=
     fi
     child=
-    [ "$restart" = now ] || sleep 2
+    # The back-off after a crash ends early on SIGHUP: a wait is interruptible,
+    # a foreground sleep is not.
+    if [ "$restart" != now ]; then
+        sleep 2 &
+        wait $!
+    fi
 done
