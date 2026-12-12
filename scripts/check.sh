@@ -5,7 +5,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
+cargo fmt --manifest-path fuzz/Cargo.toml --check
 cargo clippy --all-targets --locked -- -D warnings
+# The fuzz targets are their own workspace (fuzz/Cargo.toml); they are linted here and run by
+# scripts/fuzz.sh.
+cargo clippy --manifest-path fuzz/Cargo.toml --locked -- -D warnings
 cargo +1.85.1 clippy --all-targets --locked -- -D warnings
 cargo test --locked
 cargo +1.85.1 test --locked

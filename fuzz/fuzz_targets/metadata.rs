@@ -77,7 +77,11 @@ impl Fetcher for Hostile<'_> {
             RepositoryKind::Director => &self.repositories.director,
             RepositoryKind::Image => &self.repositories.image,
         };
-        source.files().get(&name).cloned().ok_or(FetchError::NotFound)
+        source
+            .files()
+            .get(&name)
+            .cloned()
+            .ok_or(FetchError::NotFound)
     }
 }
 
