@@ -274,3 +274,24 @@ A reviewer who had not written the code read the updater, the C interface, keels
 **Limits.** The policy allows what the demo did and refuses everything else, so the test binaries, which open loopback sockets and temporary files the demo never does, run on an image without it (`scripts/qnx-test.sh`). It governs abilities, path attachments and channel connections, not file permissions: root can still write the agent's state files. Production would add QNX's path trust or a read-only, integrity-checked system partition, and a policy reviewed rule by rule rather than generated.
 
 **Found on the way.** On the development image the generator grants abilities on demand, and the agent's first way of restarting the service, `kill -1` as the service's account, reached every process on the system. That is why the agent now signals one process named in a file (D25).
+
+## D29. Interoperability with aktualizr's uptane-generator
+
+**Decision.** The core is tested against repositories written by `uptane-generator`, the repository tool in aktualizr, the Uptane project's own client (https://github.com/uptane/aktualizr, commit e5118a7 of 2025-10-07, MPL-2.0). `scripts/interop-generate.sh` drives the tool through six steps and keeps the metadata a vehicle fetches, byte for byte, in `crates/uptane-core/tests/verification/aktualizr/`; the tool's private keys never leave a temporary directory. `tests/verification/interop.rs` compiles those files in and runs nine tests, so they run on QNX as they are (`results/qnx-tests-x86_64.log`).
+
+| Step | What the tool did | What Keelson does |
+|---|---|---|
+| 01 | Generated both repositories with Ed25519 keys and assigned dashboard v2 | Approves it; the image matches its length and hashes |
+| 02 | Rotated the Root key of both repositories, then assigned v3 | Walks both rotations from the first Root and approves v3 |
+| 03 | Added the delegated role `dashboards`, which signs v4 | Finds v4 through the delegation and approves it |
+| 04 | On a copy, the Director's own keys assigned v5, which the real Image repository never got | Refuses: arbitrary software |
+| 05 | Assigned v4 to the dashboard ECU under the wrong hardware ID | Refuses: arbitrary software (hardware mismatch) |
+| 06 | Assigned v2 again without clearing v4 | Refuses: the ECU appears twice |
+
+Three more tests use the generated files as they are: step 01 checked after its 2030 expiry (freeze), step 01 served after step 03 (rollback), and step 03 with step 01's Director Targets (mix-and-match).
+
+**What lined up without changes.** Base64 signatures with `method`, key types written `ED25519`, public keys in upper-case hex, key IDs the tool computes its own way (Keelson treats them as labels), Snapshots that also list `root.json`, `ecuIdentifiers` and `hardwareIds` in the targets' `custom` field, and a Director that publishes Timestamp and Snapshot as Uptane 2 requires. Release counters are not part of aktualizr's format, so they read as 0 (D8).
+
+**What the tests found.** The tool's `addtarget` keeps every earlier assignment unless `emptytargets` runs first, so a plain sequence of updates assigns several images to one ECU. Uptane 5.4.4.6.7 forbids that, and aktualizr's own client refuses it with the same rule (`DirectorRepository::targetsSanityCheck`); so do we (step 06). The script clears assignments before each new one, as aktualizr's own tests do. The tool's `refresh` command takes no expiry from the command line, so expiry is tested by checking at a later time instead of by a re-signed expired file.
+
+**Limits.** Only Ed25519: the tool's default key type is RSA-2048, which Keelson does not verify (D3). The tests cover metadata, not aktualizr's network protocol or its device registration. The build of aktualizr lives outside the repository, in WSL at `/root/interop` (45 MB), and can be deleted; only the script and the generated files are kept.

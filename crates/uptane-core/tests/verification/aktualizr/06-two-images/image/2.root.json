@@ -1,0 +1,91 @@
+{
+	"signatures" : 
+	[
+		{
+			"keyid" : "87f50c71c671d63194be668bb9bbc9648edb6f0cf61bad84d569275decfcbc93",
+			"method" : "ed25519",
+			"sig" : "UoijucCCzM0G/pwbfDUcZ5Ae1VVsxUxaU4FwkHTcdDkEC7ifrRLLVDd+/PkNhj89aw5afHplDZLEFHA5zeB3AA=="
+		},
+		{
+			"keyid" : "82b22773b2e1f8159bad0cf503f9afad4ffbe74641c2779474774b249370603e",
+			"method" : "ed25519",
+			"sig" : "NHuyu9Nh3f+2nIIuemMxmkTxkyrl+SQASLIGBjCfBJcQfeTnew0e9GQVzA6IU1i/AOPdbz8cz7cxWC+VqIfFBg=="
+		}
+	],
+	"signed" : 
+	{
+		"_type" : "Root",
+		"expires" : "2030-01-01T00:00:00Z",
+		"keys" : 
+		{
+			"08f6333cfc44c54cf407bb7a49b3cd5e64a60cf1cc735d0664a48027cb0e4e02" : 
+			{
+				"keytype" : "ED25519",
+				"keyval" : 
+				{
+					"public" : "DE9F21B523D642878CD778619785F79921B03BD2709BCA1C876CBBE740398459"
+				}
+			},
+			"87f50c71c671d63194be668bb9bbc9648edb6f0cf61bad84d569275decfcbc93" : 
+			{
+				"keytype" : "ED25519",
+				"keyval" : 
+				{
+					"public" : "3E095AAFEACAD485AB37F74F94B2F5990D15AAB6675D8E44F9654322A64BA2B4"
+				}
+			},
+			"ed348777f7a7ed76fdd6803f1fe46d55cfad41580614107f6a7ef96057c16f84" : 
+			{
+				"keytype" : "ED25519",
+				"keyval" : 
+				{
+					"public" : "EB565D818B902517FCDCC75D02D6BCEE448E1C682E8F87899A7273A532763BD8"
+				}
+			},
+			"ef5b800a7b11152762b149c3e60122e76c4277431029a8848b69749e808607fd" : 
+			{
+				"keytype" : "ED25519",
+				"keyval" : 
+				{
+					"public" : "1C740036AB0A1107F855662A9AC4166AD444950E87AD6C265A6E2E65BA91BAF6"
+				}
+			}
+		},
+		"roles" : 
+		{
+			"root" : 
+			{
+				"keyids" : 
+				[
+					"87f50c71c671d63194be668bb9bbc9648edb6f0cf61bad84d569275decfcbc93"
+				],
+				"threshold" : 1
+			},
+			"snapshot" : 
+			{
+				"keyids" : 
+				[
+					"ed348777f7a7ed76fdd6803f1fe46d55cfad41580614107f6a7ef96057c16f84"
+				],
+				"threshold" : 1
+			},
+			"targets" : 
+			{
+				"keyids" : 
+				[
+					"ef5b800a7b11152762b149c3e60122e76c4277431029a8848b69749e808607fd"
+				],
+				"threshold" : 1
+			},
+			"timestamp" : 
+			{
+				"keyids" : 
+				[
+					"08f6333cfc44c54cf407bb7a49b3cd5e64a60cf1cc735d0664a48027cb0e4e02"
+				],
+				"threshold" : 1
+			}
+		},
+		"version" : 2
+	}
+}

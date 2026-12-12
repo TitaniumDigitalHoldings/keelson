@@ -12,6 +12,7 @@
 mod accepts;
 mod endless_data;
 mod freeze;
+mod interop;
 mod kit;
 mod mismatch;
 mod mix_and_match;
