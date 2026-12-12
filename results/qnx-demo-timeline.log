@@ -1,6 +1,7 @@
-date: 2026-12-12T00:15:23Z
-commit: 80563d5
+date: 2026-12-12T00:23:16Z
+commit: 1a7671e
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+image policy: secure
 
 == 00-factory
    The car runs dashboard v1, as the Director assigns. Nothing to do.
@@ -39,8 +40,8 @@ vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
-last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:14:18Z (freeze attack refused)
--- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:14:18Z (freeze attack refused)
+last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:22:55Z (freeze attack refused)
+-- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:22:55Z (freeze attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
 == 04-attack-mix-and-match
