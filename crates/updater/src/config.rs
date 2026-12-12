@@ -35,6 +35,9 @@ pub struct Config {
     /// Where the service's launcher writes its process ID, so a restart
     /// signals that one process (DECISIONS D25).
     pub launcher_pid_file: PathBuf,
+    /// The ECU's own Ed25519 key, a 32-byte seed in hex, which signs its
+    /// version manifests (DECISIONS D30).
+    pub ecu_key: PathBuf,
 }
 
 /// A configuration file that is not valid.
@@ -104,6 +107,7 @@ impl Config {
             timeout: seconds("timeout_seconds")?,
             trial: seconds("trial_seconds")?,
             launcher_pid_file: text("launcher_pid_file")?.into(),
+            ecu_key: text("ecu_key")?.into(),
         })
     }
 }
@@ -125,7 +129,8 @@ pub(crate) mod tests {
             "state_dir": "/data/keelson",
             "timeout_seconds": 10,
             "trial_seconds": 15,
-            "launcher_pid_file": "/data/dashboard/launcher.pid"
+            "launcher_pid_file": "/data/dashboard/launcher.pid",
+            "ecu_key": "/etc/keelson/ecu-key"
         })
     }
 
@@ -136,6 +141,7 @@ pub(crate) mod tests {
         assert_eq!(config.image_patterns, ["dashboard-*"]);
         assert_eq!(config.trial, Duration::from_secs(15));
         assert_eq!(config.state_dir, PathBuf::from("/data/keelson"));
+        assert_eq!(config.ecu_key, PathBuf::from("/etc/keelson/ecu-key"));
     }
 
     #[test]

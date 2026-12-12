@@ -12,13 +12,14 @@
 )]
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
+use keelson_repo::manifest::{check_vehicle_manifest, EcuReport, ManifestError};
 use keelson_repo::{director_target, hex, image_target, Key, Repository, RoleKeys};
 use serde_json::json;
 use updater::{Config, Event, Services, Slot, Updater};
@@ -30,6 +31,7 @@ const V1: &[u8] = b"#!/bin/sh\necho dashboard v1\n";
 const V2: &[u8] = b"#!/bin/sh\necho dashboard v2\n";
 const V3: &[u8] = b"#!/bin/sh\necho dashboard v3\n";
 const EXPIRES: &str = "2027-06-01T00:00:00Z";
+const ECU_KEY_SEED: [u8; 32] = [30; 32];
 
 fn now() -> i64 {
     UtcTime::parse("2026-12-14T19:00:00Z")
@@ -38,9 +40,12 @@ fn now() -> i64 {
 }
 
 type Files = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
+/// The path and body of every PUT the server received.
+type Received = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
-/// Serves `files` over HTTP/1.0 until the test process ends.
-fn serve(files: Files) -> String {
+/// Serves `files` over HTTP/1.0 until the test process ends, and keeps
+/// whatever is sent to it with PUT.
+fn serve(files: Files, received: Received) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     thread::spawn(move || {
@@ -49,12 +54,25 @@ fn serve(files: Files) -> String {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut request = String::new();
             reader.read_line(&mut request).unwrap();
+            let mut length = 0;
             let mut line = String::new();
             while line != "\r\n" {
                 line.clear();
                 reader.read_line(&mut line).unwrap();
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
             }
-            let path = request.split(' ').nth(1).unwrap().trim_start_matches('/');
+            let mut parts = request.split(' ');
+            let method = parts.next().unwrap();
+            let path = parts.next().unwrap().trim_start_matches('/');
+            if method == "PUT" {
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                received.lock().unwrap().push((path.to_owned(), body));
+                let _ = stream.write_all(b"HTTP/1.0 204 No Content\r\n\r\n");
+                continue;
+            }
             let body = files.lock().unwrap().get(path).cloned();
             // The client may hang up early on purpose (endless data).
             let _ = match body {
@@ -88,6 +106,7 @@ struct Car {
     image: Repository,
     restarts: Restarts,
     config: Config,
+    received: Received,
 }
 
 fn keys(first: u8) -> RoleKeys {
@@ -136,12 +155,15 @@ impl Car {
             "active": "a",
             "installed": {"filename": "dashboard-v1.img", "length": V1.len(),
                           "hashes": keelson_repo::hashes(V1), "release_counter": 1},
-            "trial": null, "trial_windows": 0, "failed": [], "trusted_time": 0, "last_event": "factory",
+            "trial": null, "trial_windows": 0, "failed": [], "trusted_time": 0, "report_counter": 0,
+            "last_event": "factory",
         });
         fs::write(state_dir.join("state.json"), state.to_string()).unwrap();
+        fs::write(state_dir.join("ecu-key"), hex(&ECU_KEY_SEED)).unwrap();
 
         let files = Files::default();
-        let url = serve(Arc::clone(&files));
+        let received = Received::default();
+        let url = serve(Arc::clone(&files), Arc::clone(&received));
         let config = Config::parse(
             json!({
                 "vehicle": "VIN1", "ecu": ECU, "hardware_id": HW,
@@ -153,6 +175,7 @@ impl Car {
                 "state_dir": state_dir,
                 "timeout_seconds": 5, "trial_seconds": 20,
                 "launcher_pid_file": state_dir.join("launcher.pid"),
+                "ecu_key": state_dir.join("ecu-key"),
             })
             .to_string()
             .as_bytes(),
@@ -165,6 +188,7 @@ impl Car {
             image,
             restarts: Restarts::default(),
             config,
+            received,
         };
         car.publish();
         car
@@ -202,6 +226,17 @@ impl Car {
 
     fn restarts(&self) -> usize {
         self.restarts.0.lock().unwrap().len()
+    }
+
+    /// The version manifests the Director received, in order.
+    fn manifests(&self) -> Vec<Vec<u8>> {
+        self.received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path == "director/manifest")
+            .map(|(_, body)| body.clone())
+            .collect()
     }
 }
 
@@ -539,4 +574,64 @@ fn restarts_during_a_trial_cannot_postpone_its_end_forever() {
     let event = updater.tick(Instant::now()).unwrap();
     assert!(matches!(event, Some(Event::RolledBack(_))), "{event:?}");
     assert_eq!(car.running(), V1);
+}
+
+/// What the Director reads from the manifest received at `index`, having
+/// last accepted report `last` from the ECU.
+fn director_reads(car: &Car, index: usize, last: Option<u64>) -> Result<EcuReport, ManifestError> {
+    let keys = BTreeMap::from([(ECU.to_owned(), Key::from_seed(ECU_KEY_SEED).id())]);
+    let last: BTreeMap<String, u64> = last.map(|n| (ECU.to_owned(), n)).into_iter().collect();
+    check_vehicle_manifest(&car.manifests()[index], "VIN1", &keys, &last)
+        .map(|mut reports| reports.remove(0))
+}
+
+#[test]
+fn each_check_sends_a_signed_manifest_that_names_a_refused_attack() {
+    let car = Car::new("manifest");
+    let mut updater = car.updater();
+    assert!(matches!(updater.check(now()).unwrap(), Event::UpToDate));
+    car.serve_file("director/timestamp.json", vec![b' '; 4 * 1024 * 1024]);
+    refused_as(updater.check(now()).unwrap(), Attack::EndlessData);
+
+    assert_eq!(car.manifests().len(), 2);
+    let first = director_reads(&car, 0, None).unwrap();
+    assert_eq!(
+        (
+            first.installed.as_str(),
+            first.counter,
+            first.attacks_detected.as_str()
+        ),
+        ("dashboard-v1.img", 1, "")
+    );
+    let second = director_reads(&car, 1, Some(1)).unwrap();
+    assert_eq!(second.counter, 2);
+    assert!(
+        second.attacks_detected.contains("endless data attack"),
+        "{}",
+        second.attacks_detected
+    );
+    // The first report sent again is refused as a replay.
+    assert!(matches!(
+        director_reads(&car, 0, Some(2)),
+        Err(ManifestError::Replayed {
+            counter: 1,
+            last: 2,
+            ..
+        })
+    ));
+    assert!(
+        updater
+            .status()
+            .contains("manifest: report 2 sent to the Director"),
+        "{}",
+        updater.status()
+    );
+}
+
+#[test]
+fn the_report_counter_survives_a_restart_of_the_agent() {
+    let car = Car::new("manifest-restart");
+    car.updater().check(now()).unwrap();
+    car.updater().check(now()).unwrap();
+    assert_eq!(director_reads(&car, 1, Some(1)).unwrap().counter, 2);
 }

@@ -147,6 +147,9 @@ pub struct State {
     /// The latest time the updater has trusted, in Unix seconds. The clock
     /// it uses never goes back past this (DECISIONS D6).
     pub trusted_time: i64,
+    /// The counter of the last version manifest signed. Each new one is one
+    /// higher, so the Director can refuse a replayed report (DECISIONS D30).
+    pub report_counter: u64,
     /// What the last check or event did, for people and tools to read.
     pub last_event: String,
 }
@@ -209,6 +212,7 @@ impl State {
             "trial_windows": self.trial_windows,
             "failed": self.failed,
             "trusted_time": self.trusted_time,
+            "report_counter": self.report_counter,
             "last_event": self.last_event,
         })
     }
@@ -230,6 +234,7 @@ impl State {
                 .map(|digest| digest.as_str().map(str::to_owned))
                 .collect::<Option<_>>()?,
             trusted_time: value.get("trusted_time")?.as_i64()?,
+            report_counter: value.get("report_counter")?.as_u64()?,
             last_event: value.get("last_event")?.as_str()?.to_owned(),
         })
     }
@@ -344,6 +349,7 @@ mod tests {
             trial_windows: 2,
             failed: vec!["sha256:00".to_owned()],
             trusted_time: 1_796_999_000,
+            report_counter: 7,
             last_event: "installed dashboard-v3.img".to_owned(),
         };
         state.save(&path).unwrap();

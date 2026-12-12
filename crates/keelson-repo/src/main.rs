@@ -4,17 +4,28 @@
 //! static web server serves the step chosen by the `live` link, so switching
 //! steps is switching a link (see `demo/run-step.sh`).
 //!
-//! Usage: keelson-repo demo --out DIR --images DIR --server URL
+//! It also plays the Director receiving the vehicle's signed version
+//! manifest (DECISIONS D30): `check-manifest` checks one manifest against the
+//! ECU keys the factory registered and prints what each ECU reports.
+//!
+//! Usage:
+//!   keelson-repo demo --out DIR --images DIR --server URL
+//!   keelson-repo check-manifest --keys FILE --vin VIN --manifest FILE [--after N]
 //!
 //! The steps must be played in order: the vehicle remembers the newest
 //! metadata it has trusted, and later steps are signed with that in mind.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use keelson_repo::{director_target, image_target, Repository, RoleKeys};
+use keelson_repo::manifest::check_vehicle_manifest;
+use keelson_repo::{
+    director_target, image_target, load_or_generate_key, Key, Repository, RoleKeys,
+};
 use serde_json::{json, Value};
 use uptane_core::UtcTime;
 
@@ -22,6 +33,9 @@ const VEHICLE: &str = "KEELSON-DEMO-0001";
 const ECU: &str = "dash-01";
 const HARDWARE: &str = "qnx-x86_64-dashboard";
 const DAY: i64 = 24 * 60 * 60;
+const USAGE: &str = "usage:
+  keelson-repo demo --out DIR --images DIR --server URL
+  keelson-repo check-manifest --keys FILE --vin VIN --manifest FILE [--after N]";
 
 /// The demo's update payloads, read from `--images`.
 struct Images {
@@ -34,20 +48,27 @@ struct Images {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let option = |name: &str| -> Result<String, Box<dyn Error>> {
+    let given = |name: &str| -> Option<String> {
         args.iter()
             .position(|arg| arg == name)
             .and_then(|i| args.get(i.checked_add(1)?))
             .cloned()
-            .ok_or_else(|| {
-                format!(
-                    "missing {name}; usage: keelson-repo demo --out DIR --images DIR --server URL"
-                )
-                .into()
-            })
     };
-    if args.first().map(String::as_str) != Some("demo") {
-        return Err("usage: keelson-repo demo --out DIR --images DIR --server URL".into());
+    let option = |name: &str| -> Result<String, Box<dyn Error>> {
+        given(name).ok_or_else(|| format!("missing {name}\n{USAGE}").into())
+    };
+    match args.first().map(String::as_str) {
+        Some("demo") => {}
+        Some("check-manifest") => {
+            let after = given("--after").map(|n| n.parse()).transpose()?;
+            return check_manifest(
+                Path::new(&option("--keys")?),
+                &option("--vin")?,
+                Path::new(&option("--manifest")?),
+                after,
+            );
+        }
+        _ => return Err(USAGE.into()),
     }
     let out = PathBuf::from(option("--out")?);
     let images = PathBuf::from(option("--images")?);
@@ -64,6 +85,36 @@ fn main() -> Result<(), Box<dyn Error>> {
     generate(&out, &images, &server, now)
 }
 
+/// Checks one vehicle version manifest as the Director would, against the
+/// ECU keys in `keys` (a JSON object from ECU serial to public key in hex),
+/// and prints what each ECU reports. `after` is the last report counter the
+/// Director accepted from each ECU, if any.
+fn check_manifest(
+    keys: &Path,
+    vin: &str,
+    manifest: &Path,
+    after: Option<u64>,
+) -> Result<(), Box<dyn Error>> {
+    let keys: BTreeMap<String, String> = serde_json::from_slice(&fs::read(keys)?)?;
+    let last: BTreeMap<String, u64> = keys
+        .keys()
+        .filter_map(|ecu| Some((ecu.clone(), after?)))
+        .collect();
+    let reports = check_vehicle_manifest(&fs::read(manifest)?, vin, &keys, &last)?;
+    for report in reports {
+        let attacks = if report.attacks_detected.is_empty() {
+            "none"
+        } else {
+            &report.attacks_detected
+        };
+        println!(
+            "signature verified: ECU {} report {} runs {}; attacks detected: {attacks}",
+            report.ecu, report.counter, report.installed
+        );
+    }
+    Ok(())
+}
+
 fn generate(out: &Path, images: &Images, server: &str, now: i64) -> Result<(), Box<dyn Error>> {
     let expires = UtcTime::from_unix_seconds(now.saturating_add(60 * DAY)).to_string();
     let expired = UtcTime::from_unix_seconds(now.saturating_sub(DAY)).to_string();
@@ -74,6 +125,13 @@ fn generate(out: &Path, images: &Images, server: &str, now: i64) -> Result<(), B
     let mut image = Repository::new(
         RoleKeys::load_or_generate(&out.join("keys/image"))?,
         &expires,
+    )?;
+    // The dashboard ECU's own key, which signs its version manifests. The
+    // Director registers the public half at provisioning (DECISIONS D30).
+    let ecu_key = load_or_generate_key(&out.join("keys/ecu.seed"))?;
+    fs::write(
+        out.join("director-ecu-keys.json"),
+        pretty(&json!({ECU: ecu_key.id()}))?,
     )?;
     let assign = |content: &[u8], counter| director_target(content, ECU, HARDWARE, counter);
     let catalogue = |with_v4: bool| {
@@ -118,6 +176,7 @@ fn generate(out: &Path, images: &Images, server: &str, now: i64) -> Result<(), B
         &out.join("vehicle"),
         &director,
         &image,
+        &ecu_key,
         &images.v1,
         server,
         now,
@@ -224,13 +283,14 @@ fn step(
     fs::write(dir.join("ABOUT"), format!("{about}\n"))
 }
 
-/// Writes what the factory puts in the car: the configuration and both Root
-/// files (read-only, in /system/etc/keelson), and the state and dashboard v1
-/// in slot A (in the agent's state directory).
+/// Writes what the factory puts in the car: the configuration, both Root
+/// files and the ECU's key (read-only, in /system/etc/keelson), and the state
+/// and dashboard v1 in slot A (in the agent's state directory).
 fn provision(
     dir: &Path,
     director: &Repository,
     image: &Repository,
+    ecu_key: &Key,
     v1: &[u8],
     server: &str,
     now: i64,
@@ -251,6 +311,7 @@ fn provision(
         "timeout_seconds": 10,
         "trial_seconds": 20,
         "launcher_pid_file": "/data/dashboard/launcher.pid",
+        "ecu_key": format!("{anchors}/ecu-key"),
     });
     let installed = json!({
         "filename": "dashboard-v1.img",
@@ -265,9 +326,14 @@ fn provision(
         "trial_windows": 0,
         "failed": [],
         "trusted_time": now,
+        "report_counter": 0,
         "last_event": "factory install: dashboard-v1.img",
     });
     fs::write(dir.join("config.json"), pretty(&config)?)?;
+    // A private key: only its owner may read it, here and in the image.
+    let key_file = dir.join("ecu-key");
+    fs::write(&key_file, keelson_repo::hex(&ecu_key.seed()))?;
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600))?;
     fs::write(dir.join("state.json"), pretty(&state)?)?;
     fs::write(dir.join("director-root.json"), director.root())?;
     fs::write(dir.join("image-root.json"), image.root())?;

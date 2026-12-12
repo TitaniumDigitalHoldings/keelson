@@ -10,6 +10,7 @@ mod agent;
 mod config;
 mod files;
 mod http;
+mod manifest;
 mod slots;
 mod state;
 #[cfg(test)]
@@ -18,5 +19,6 @@ mod testing;
 pub use agent::{AgentError, Event, ServiceAccount, Services, Updater};
 pub use config::{Config, ConfigError};
 pub use http::{Endpoint, HttpError};
+pub use manifest::EcuKey;
 pub use slots::{Slots, WriteError};
 pub use state::{Image, Slot, State, StateError};

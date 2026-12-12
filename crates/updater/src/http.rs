@@ -1,10 +1,12 @@
 //! A minimal HTTP/1.1 client for the update repositories.
 //!
-//! It does only what the updater needs: `GET` over plain TCP, one request per
+//! It does only what the updater needs: `GET` for metadata and images and
+//! `PUT` for the signed version manifest, over plain TCP, one request per
 //! connection, a byte cap on every response, a timeout on every socket
 //! operation and a deadline on the whole request. Plain HTTP is enough
 //! because Uptane does not trust the transport: every byte is checked against
-//! signed metadata before it is used (DECISIONS D22).
+//! signed metadata before it is used, and the manifest is signed (DECISIONS
+//! D22, D30).
 
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -102,6 +104,46 @@ impl Endpoint {
     ///
     /// [`HttpError::NotFound`] for 404, and the other variants for failures.
     pub fn get(&self, name: &str, limit: u64) -> Result<Body, HttpError> {
+        let (reader, head) = self.send("GET", name, None)?;
+        match head.status {
+            200 => {}
+            404 => return Err(HttpError::NotFound),
+            other => return Err(HttpError::Status(other)),
+        }
+        let limit = head
+            .content_length
+            .map_or(limit, |length| length.min(limit));
+        Ok(Body {
+            reader: reader.take(limit),
+        })
+    }
+
+    /// Sends `body`, a JSON document, to `name` under this endpoint with
+    /// `PUT`, as a vehicle sends its version manifest to the Director. Any
+    /// 2xx answer is success; its body is not read. The same deadline as
+    /// [`Endpoint::get`] covers the whole request.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpError::NotFound`] for 404, [`HttpError::Status`] for any other
+    /// answer, and the other variants for failures.
+    pub fn put(&self, name: &str, body: &[u8]) -> Result<(), HttpError> {
+        let (_, head) = self.send("PUT", name, Some(body))?;
+        match head.status {
+            200..=299 => Ok(()),
+            404 => Err(HttpError::NotFound),
+            other => Err(HttpError::Status(other)),
+        }
+    }
+
+    /// Connects, sends one request and reads the status line and headers,
+    /// all within one deadline.
+    fn send(
+        &self,
+        method: &str,
+        name: &str,
+        body: Option<&[u8]>,
+    ) -> Result<(BufReader<Timed>, Head), HttpError> {
         let deadline = Instant::now()
             .checked_add(self.timeout.saturating_mul(10))
             .ok_or(HttpError::Deadline)?;
@@ -115,28 +157,28 @@ impl Endpoint {
             deadline,
             timeout: self.timeout,
         };
-        let request = format!(
-            "GET {}/{} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
+        let mut request = format!(
+            "{method} {}/{} HTTP/1.1\r\nHost: {}:{}\r\n",
             self.path,
             encode_path(name),
             self.host,
             self.port
         );
+        if let Some(body) = body {
+            request.push_str(&format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                body.len()
+            ));
+        }
+        request.push_str("Connection: close\r\n\r\n");
         stream.write_all(request.as_bytes())?;
+        if let Some(body) = body {
+            stream.write_all(body)?;
+        }
 
         let mut reader = BufReader::new(stream);
         let head = read_head(&mut reader)?;
-        match head.status {
-            200 => {}
-            404 => return Err(HttpError::NotFound),
-            other => return Err(HttpError::Status(other)),
-        }
-        let limit = head
-            .content_length
-            .map_or(limit, |length| length.min(limit));
-        Ok(Body {
-            reader: reader.take(limit),
-        })
+        Ok((reader, head))
     }
 }
 

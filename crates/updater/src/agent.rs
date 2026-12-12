@@ -16,6 +16,7 @@ use uptane_core::{
 
 use crate::config::Config;
 use crate::http::{Endpoint, HttpError};
+use crate::manifest::{self, EcuKey, Report};
 use crate::slots::{Slots, WriteError};
 use crate::state::{self, Image, State, StateError};
 
@@ -177,6 +178,10 @@ pub struct Updater<S: Services> {
     /// Set when opening the agent had to move `current`: the service may
     /// already have started from the old link, so the first tick restarts it.
     restart_pending: bool,
+    /// Signs the version manifests (DECISIONS D30).
+    ecu_key: EcuKey,
+    /// What became of the last version manifest, for the status.
+    manifest_note: String,
 }
 
 /// How many trial windows one image gets before it is rolled back, however
@@ -210,6 +215,8 @@ impl<S: Services> Updater<S> {
             state::load_trusted(&config.state_dir.join("trusted.json"))?.unwrap_or_default();
         let client = Client::restore(&director_root, &image_root, &saved, vehicle)
             .map_err(|e| AgentError::Provisioning(e.to_string()))?;
+        let ecu_key =
+            EcuKey::load(&config.ecu_key).map_err(|e| AgentError::Provisioning(e.to_string()))?;
         let endpoint = |url: &str| {
             Endpoint::parse(url, config.timeout)
                 .map_err(|e| AgentError::Provisioning(e.to_string()))
@@ -224,6 +231,8 @@ impl<S: Services> Updater<S> {
             services,
             trial_ends: None,
             restart_pending: false,
+            ecu_key,
+            manifest_note: "none sent yet".to_owned(),
         };
         updater.restart_pending = updater.align_link()?;
         Ok(updater)
@@ -267,6 +276,7 @@ impl<S: Services> Updater<S> {
             self.slots.activate(self.state.active)?;
             self.restart_service()?;
         }
+        self.send_manifest(&event)?;
         Ok(event)
     }
 
@@ -358,13 +368,49 @@ impl<S: Services> Updater<S> {
             format!("on trial: {}\n", printable(&trial.filename))
         });
         format!(
-            "vehicle: {}\necu: {} ({})\ninstalled: {installed}\nslot: {}\n{trial}last: {}\n",
+            "vehicle: {}\necu: {} ({})\ninstalled: {installed}\nslot: {}\n{trial}last: {}\nmanifest: {}\n",
             self.config.vehicle,
             self.config.ecu,
             self.config.hardware_id,
             self.state.active,
-            self.state.last_event
+            self.state.last_event,
+            self.manifest_note
         )
+    }
+
+    /// Signs the vehicle version manifest and sends it to the Director: the
+    /// image the ECU runs and the attack this check refused, if any (Uptane
+    /// 5.4.2.1, DECISIONS D30). The counter is saved before the manifest
+    /// leaves, so no two manifests share one. A manifest that cannot be sent
+    /// is noted in the status; the next check sends a newer one.
+    fn send_manifest(&mut self, event: &Event) -> Result<(), AgentError> {
+        let Some(installed) = self.state.installed.clone() else {
+            "not sent: no image is installed yet".clone_into(&mut self.manifest_note);
+            return Ok(());
+        };
+        let attacks_detected = match event {
+            Event::Refused(error) if error.attack().is_some() => printable(&error.to_string()),
+            _ => String::new(),
+        };
+        self.state.report_counter = self.state.report_counter.saturating_add(1);
+        self.save_state(&self.state)?;
+        let counter = self.state.report_counter;
+        let report = Report {
+            ecu: &self.config.ecu,
+            installed: &installed,
+            attacks_detected: &attacks_detected,
+            counter,
+            trusted_time: UtcTime::from_unix_seconds(self.state.trusted_time),
+        };
+        self.manifest_note =
+            match manifest::vehicle_manifest(&self.ecu_key, &self.config.vehicle, &report) {
+                Ok(bytes) => match self.director.put("manifest", &bytes) {
+                    Ok(()) => format!("report {counter} sent to the Director"),
+                    Err(error) => format!("report {counter} not sent: {error}"),
+                },
+                Err(error) => format!("report {counter} not built: {error}"),
+            };
+        Ok(())
     }
 
     /// Downloads an approved image into the free slot and puts it on trial.

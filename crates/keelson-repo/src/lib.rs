@@ -9,6 +9,8 @@
 // Tests may use unchecked arithmetic (RULEBOOK R2); library code may not.
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
+pub mod manifest;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
@@ -139,39 +141,46 @@ impl RoleKeys {
     /// Any I/O error, or a key file that is not 64 hex digits.
     pub fn load_or_generate(dir: &Path) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
-        let key = |role: &str| -> io::Result<Key> {
-            let path = dir.join(format!("{role}.seed"));
-            match fs::read_to_string(&path) {
-                Ok(text) => {
-                    let seed = unhex(text.trim())
-                        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-                        .ok_or_else(|| {
-                            io::Error::new(io::ErrorKind::InvalidData, path.display().to_string())
-                        })?;
-                    // Seeds written before they were made private get the same mode.
-                    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-                    Ok(Key::from_seed(seed))
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    let key = Key::generate()?;
-                    // Only the owner may read a private key.
-                    let mut file = OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o600)
-                        .open(&path)?;
-                    file.write_all(hex(&key.seed()).as_bytes())?;
-                    Ok(key)
-                }
-                Err(error) => Err(error),
-            }
-        };
+        let key = |role: &str| load_or_generate_key(&dir.join(format!("{role}.seed")));
         Ok(Self {
             root: key("root")?,
             timestamp: key("timestamp")?,
             snapshot: key("snapshot")?,
             targets: key("targets")?,
         })
+    }
+}
+
+/// Loads the key whose seed `path` holds in hex, or creates the key and the
+/// file if there is none. Only the owner may read the file.
+///
+/// # Errors
+///
+/// Any I/O error, or a file that is not 64 hex digits.
+pub fn load_or_generate_key(path: &Path) -> io::Result<Key> {
+    match fs::read_to_string(path) {
+        Ok(text) => {
+            let seed = unhex(text.trim())
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, path.display().to_string())
+                })?;
+            // Seeds written before they were made private get the same mode.
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+            Ok(Key::from_seed(seed))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let key = Key::generate()?;
+            // Only the owner may read a private key.
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path)?;
+            file.write_all(hex(&key.seed()).as_bytes())?;
+            Ok(key)
+        }
+        Err(error) => Err(error),
     }
 }
 
