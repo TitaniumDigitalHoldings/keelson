@@ -1,18 +1,42 @@
-# Demo video script (under 3 minutes)
+# Demo video: timed shot list (final, 2:54)
 
-For the owner to record; [RECORDING-GUIDE.md](RECORDING-GUIDE.md) says how, step by step. Everything shown runs live on QNX OS 8.0 in QEMU; nothing is mocked. No music, no third-party logos.
+Everything shown runs live on QNX OS 8.0, x86_64, in QEMU with KVM; nothing is mocked, and the live failure and recovery stay in. No music, no logos, no third-party marks; the only text cards are plain type. The assembly places every shot and line at exactly these times, so the video's timestamps are known before it is recorded.
 
-Screen layout: on the left, the car: a shell on QNX (`scripts/vm.sh ssh`) following the service's output with `tail -f /data/dashboard/dashboard.log`. On the right, the carmaker's side: the host terminal where `demo/run-step.sh` points the server at each step, asks the car to check, prints what the car says on `/dev/ota`, and checks the signed report the car sends back. Start from a freshly built car.
+**Screen.** One terminal window, split in two. Left: the car, a shell on QNX following the service's output (`scripts/vm.sh ssh tail -f /data/dashboard/dashboard.log`). Right: the host, where `demo/run-step.sh` points the server at a step, asks the car to check, prints what the car says on `/dev/ota`, and checks the signed report the car sends back. For shot S07 the right pane is zoomed to the full window.
 
-| Time | On screen | Narration |
-|---|---|---|
-| 0:00 to 0:20 | Title card, then the two terminals | A car's software comes from dozens of suppliers and arrives over the air. If an attacker steals an update server or one of its keys, they can push their own code into the car. Keelson is a QNX update agent that refuses anything the carmaker did not sign for this exact part of this exact car. |
-| 0:20 to 0:35 | Right: `scripts/vm.sh ssh uname -a`, then `demo/run-step.sh 00-factory` | This is QNX OS 8.0. Keelson runs as a resource manager, `/dev/ota`, under QNX's System Launch and Monitor, and checks every update with Uptane, the automotive industry's update-security standard. |
-| 0:35 to 1:00 | Right: `demo/run-step.sh 01-update-v2`. Left: v1 stops, v2 starts | A genuine update. The car checks both of the carmaker's servers, installs version 2 into its spare slot, switches, and keeps it only after version 2 reports that it started correctly. |
-| 1:00 to 1:45 | Steps 02 to 07, one after another; each prints REFUSED with the attack's name, then "the Director checks the car's manifest" | Now the attacks. Replaying old metadata to roll the car back: refused. Stale metadata to freeze it: refused. Files from two different moments: refused. A four megabyte file to exhaust memory: refused. Stolen keys for one server: refused, because the other server never signed that image. Malware swapped in on a mirror: refused by its hash. And each time, the car tells the carmaker: it signs a report naming the attack, and the server verifies the signature. |
-| 1:45 to 2:15 | Step 08. Left: v3 crashes every two seconds; after the trial, v2 is back | Fault injection. Version 3 is genuine and signed, but it crashes on start. It never reports healthy, so after twenty seconds the car switches back to version 2 on its own, and never installs version 3 again. |
-| 2:15 to 2:30 | Right: as root on the car, `kill -s TERM` the service's launcher: "Operation not permitted" | A QNX security policy confines everything: the agent may attach only `/dev/ota` and keeps no root powers, and even root on the car may not stop the service. |
-| 2:30 to 2:50 | The diagram from the README, then its Results table | Under the hood: Rust for every byte from the network, a small C resource manager, QNX pulses, process abilities, SLM and a generated security policy. Two hundred and three tests pass on QNX, including repositories built by aktualizr's own tool, and every claim links to a log. |
-| 2:50 to 2:58 | Right: `demo/run-step.sh 09-fixed-update`; left: v4 running; end card | The fix arrives and installs. Keelson: the car runs only what its maker signed. |
+**Evidence of QNX use on screen.** S02 shows the QNX version and target (`uname -a` on the car), the toolchain and the target that ran the tests (the header of `results/qnx-tests-x86_64.log`), and the agent built for QNX (`file` on the binary: an x86-64 ELF whose interpreter is QNX's `ldqnx-64.so.2`).
 
-Timings for the README's evidence table come from the final cut.
+| Time | Shot | On screen (exact action) | Narration |
+|---|---|---|---|
+| 0:00 to 0:04 | C1 | Title card: "Keelson", "Secure over-the-air updates for cars", "Built on QNX OS 8.0" | (none) |
+| 0:04 to 0:12 | S01 | Cold open, cut from S04e: `demo/run-step.sh 06-attack-compromised-director`, then `REFUSED (arbitrary software attack)` | Steal one update server's keys, and you could push your own code into a car. |
+| 0:12 to 0:33 | S02 | Right: `scripts/vm.sh ssh uname -a`; `head -n 4 results/qnx-tests-x86_64.log`; `file target/x86_64-pc-qnx/release/keelsond`; `scripts/vm.sh ssh cat /dev/ota` | Keelson refuses any update the carmaker did not sign for this exact part of this exact car. / This is QNX OS 8.0 in QEMU. Keelson runs as a resource manager, /dev/ota, built with QNX's own compiler. |
+| 0:33 to 0:55 | S03 | Right: `demo/run-step.sh 00-factory`, `demo/run-step.sh 01-update-v2`, then `scripts/vm.sh ssh cat /dev/ota` ("reported healthy and is now installed"). Left: `dashboard v1 running`, then `dashboard v2 running` | A genuine update first. The car checks both of the carmaker's servers, installs version two in its spare slot, switches, and keeps it only after version two reports it started correctly. |
+| 0:55 to 1:01 | S04a | `demo/run-step.sh 02-attack-rollback`: `REFUSED (rollback attack)` | Now the attacks. Old metadata replayed to roll the car back: refused. Stale metadata to freeze it: refused. |
+| 1:01 to 1:07 | S04b | `demo/run-step.sh 03-attack-freeze`: `REFUSED (freeze attack)` | (continues) |
+| 1:07 to 1:13 | S04c | `demo/run-step.sh 04-attack-mix-and-match`: `REFUSED (mix-and-match attack)` | Files from two different moments: refused. A four megabyte file to exhaust memory: refused. Stolen keys for one server: refused. |
+| 1:13 to 1:19 | S04d | `demo/run-step.sh 05-attack-endless-data`: `REFUSED (endless data attack)` | (continues) |
+| 1:19 to 1:25 | S04e | `demo/run-step.sh 06-attack-compromised-director`: `REFUSED (arbitrary software attack)` | (continues) |
+| 1:25 to 1:40 | S04f | `demo/run-step.sh 07-attack-tampered-image`: `REFUSED ... does not match its sha256 hash`, then the line "the Director checks the car's manifest: signature verified ... attacks detected: ..." | Malware swapped in on a mirror: refused by its hash. / Each time, the car signs a report naming the attack, and the server checks it. |
+| 1:40 to 2:11 | S05 | Live failure and recovery. Right: `demo/run-step.sh 08-broken-update` ("on trial: dashboard-v3.img"). Left: `dashboard v3: configuration error, exiting` every 2 seconds, then `dashboard v2 running` again. Right: `scripts/vm.sh ssh cat /dev/ota`: `ROLLED BACK` | Now a live failure. Version three is genuine and signed, but it crashes on start. / It never reports healthy, so after twenty seconds the car switches back to version two on its own, and never installs version three again. |
+| 2:11 to 2:22 | S06 | Right: `scripts/vm.sh ssh 'kill -s TERM $(cat /data/dashboard/launcher.pid)'`: `Operation not permitted`. Left keeps printing `dashboard v2 running` | A QNX security policy confines it all. Even root on the car may not stop the service. |
+| 2:22 to 2:42 | S07 | Right pane zoomed: `sed -n '/^## How it is built/,/^| Crate/p' README.md` (the diagram), then `grep -h "^test result" results/qnx-tests-x86_64.log`, then `ls results` | Under the hood: Rust for every byte from the network, QNX message passing, process abilities and SLM. Two hundred and three tests pass on QNX, and every claim links to a log. |
+| 2:42 to 2:49 | S08 | `demo/run-step.sh 09-fixed-update`. Left: `dashboard v4 running` | The fix arrives, and installs. |
+| 2:49 to 2:54 | C2 | Title card: "Keelson", "The car runs only what its maker signed.", "Built on QNX OS 8.0" | Keelson. The car runs only what its maker signed. |
+
+**What each claim rests on.**
+- The six refusals, the rollback and the signed reports: `results/qnx-demo-timeline.log`.
+- Root refused: `results/qnx-policy-check.log`.
+- 203 tests: `results/qnx-tests-x86_64.log`.
+- Resource manager, message passing, process abilities and SLM: the README's evidence table.
+
+**Captions** carry every spoken word, burned in, with `/dev/ota` written as it looks. The same captions go to YouTube as an SRT.
+
+**Video moments for the README's evidence table and Devpost:**
+- 0:04 an attack refused;
+- 0:12 QNX OS 8.0 version, target and toolchain;
+- 0:33 an update installed and confirmed;
+- 0:55 to 1:40 six attacks refused;
+- 1:40 live failure and automatic rollback;
+- 2:11 the security policy refusing root;
+- 2:22 the test results on QNX.
