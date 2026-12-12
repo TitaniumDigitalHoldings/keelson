@@ -38,6 +38,7 @@ mod vehicle;
 
 pub use canonical::{encode as canonical_json, FloatNotAllowed};
 pub use client::{ApprovedImage, Client, Outcome, SavedState};
+pub use encoding::{decode_base64, decode_hex, encode_base64};
 pub use error::{Attack, Error};
 pub use hash::{HashAlgorithm, Hashes};
 pub use ids::{EcuSerial, HardwareId};

@@ -110,8 +110,8 @@ pub(crate) fn check_threshold(
 /// collide, so the encoding is never ambiguous (DECISIONS D8).
 fn decode_signature(text: &str) -> Option<[u8; 64]> {
     let bytes = match text.len() {
-        128 => encoding::hex(text)?,
-        88 => encoding::base64(text)?,
+        128 => encoding::decode_hex(text)?,
+        88 => encoding::decode_base64(text)?,
         _ => return None,
     };
     bytes.try_into().ok()

@@ -413,7 +413,7 @@ fn public_key(value: &Value, keyid: &str, file: &str) -> Result<PublicKey, Error
         return Ok(PublicKey::Unsupported);
     }
     let public = string(object(key, "keyval", file)?, "public", file)?;
-    encoding::hex(public)
+    encoding::decode_hex(public)
         .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
         .map(PublicKey::Ed25519)
         .ok_or_else(|| {
@@ -456,7 +456,7 @@ fn hashes(value: &Value, file: &str) -> Result<Hashes, Error> {
                 .ok_or_else(|| unsupported(file, format!("the {name} hash algorithm")))?;
             let digest = digest
                 .as_str()
-                .and_then(encoding::hex)
+                .and_then(encoding::decode_hex)
                 .ok_or_else(|| malformed(file, format!("has a {name} hash that is not hex")))?;
             Ok((algorithm, digest))
         })

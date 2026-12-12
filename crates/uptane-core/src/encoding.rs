@@ -1,7 +1,9 @@
-//! Hex and base64 decoding for keys, hashes and signatures.
+//! Hex and base64 for keys, hashes and signatures: decoding for the metadata
+//! the core verifies, and base64 encoding for the version manifests a vehicle
+//! signs (DECISIONS D30).
 
 /// Decodes hex in either case. Returns `None` on odd length or a non-hex character.
-pub(crate) fn hex(text: &str) -> Option<Vec<u8>> {
+pub fn decode_hex(text: &str) -> Option<Vec<u8>> {
     let pairs = text.as_bytes().chunks_exact(2);
     if !pairs.remainder().is_empty() {
         return None;
@@ -25,7 +27,7 @@ fn nibble(c: u8) -> Option<u8> {
 
 /// Decodes padded standard base64 (RFC 4648 section 4), the form aktualizr
 /// writes signatures in. Returns `None` on any malformed input.
-pub(crate) fn base64(text: &str) -> Option<Vec<u8>> {
+pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     let groups = text.as_bytes().chunks_exact(4);
     if !groups.remainder().is_empty() {
         return None;
@@ -78,22 +80,69 @@ fn sextet(c: u8) -> Option<u8> {
     }
 }
 
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Encodes `bytes` as padded standard base64 (RFC 4648 section 4), the form
+/// aktualizr signs version manifests in; [`decode_base64`] reverses it.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3).saturating_mul(4));
+    for chunk in bytes.chunks(3) {
+        let byte = |index: usize| chunk.get(index).copied().unwrap_or(0);
+        let word = u32::from_be_bytes([0, byte(0), byte(1), byte(2)]);
+        // A chunk of n bytes fills n + 1 symbols; padding fills the rest.
+        let symbols = chunk.len().saturating_add(1);
+        for (index, shift) in [18_u32, 12, 6, 0].into_iter().enumerate() {
+            let symbol = word
+                .checked_shr(shift)
+                .and_then(|bits| usize::try_from(bits & 63).ok())
+                .and_then(|sextet| BASE64_ALPHABET.get(sextet));
+            match symbol {
+                Some(&symbol) if index < symbols => out.push(char::from(symbol)),
+                _ => out.push('='),
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{base64, hex};
+    use super::{decode_base64, decode_hex, encode_base64};
+
+    #[test]
+    fn base64_encodes_rfc4648_vectors_and_round_trips() {
+        // RFC 4648 section 10.
+        for (decoded, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(encode_base64(decoded.as_bytes()), encoded);
+        }
+        let bytes: Vec<u8> = (0..=255).collect();
+        for length in 0..bytes.len() {
+            let slice = &bytes[..length];
+            assert_eq!(decode_base64(&encode_base64(slice)).as_deref(), Some(slice));
+        }
+    }
 
     #[test]
     fn hex_decodes_both_cases() {
-        assert_eq!(hex("00ff7Fa0"), Some(vec![0x00, 0xff, 0x7f, 0xa0]));
-        assert_eq!(hex(""), Some(vec![]));
+        assert_eq!(decode_hex("00ff7Fa0"), Some(vec![0x00, 0xff, 0x7f, 0xa0]));
+        assert_eq!(decode_hex(""), Some(vec![]));
     }
 
     #[test]
     fn hex_rejects_bad_input() {
-        assert_eq!(hex("abc"), None);
-        assert_eq!(hex("0g"), None);
-        assert_eq!(hex("0x00"), None);
-        assert_eq!(hex(" 00"), None);
+        assert_eq!(decode_hex("abc"), None);
+        assert_eq!(decode_hex("0g"), None);
+        assert_eq!(decode_hex("0x00"), None);
+        assert_eq!(decode_hex(" 00"), None);
     }
 
     #[test]
@@ -109,12 +158,12 @@ mod tests {
             ("Zm9vYmFy", "foobar"),
         ] {
             assert_eq!(
-                base64(encoded),
+                decode_base64(encoded),
                 Some(decoded.as_bytes().to_vec()),
                 "{encoded}"
             );
         }
-        assert_eq!(base64("+/+/"), Some(vec![0xfb, 0xff, 0xbf]));
+        assert_eq!(decode_base64("+/+/"), Some(vec![0xfb, 0xff, 0xbf]));
     }
 
     #[test]
@@ -132,7 +181,7 @@ mod tests {
             "Zh==",
             "Zm9=",
         ] {
-            assert_eq!(base64(bad), None, "{bad}");
+            assert_eq!(decode_base64(bad), None, "{bad}");
         }
     }
 }
