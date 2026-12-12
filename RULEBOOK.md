@@ -93,7 +93,7 @@ From the Uptane Standard 2.1.0 and the Uptane Deployment Best Practices 2.1.0.
 | Tests | `cargo test --locked` on the newest stable and on 1.85.1 | host |
 | Advisories | `cargo audit` | host |
 | Licenses, bans, sources | `cargo deny check` | host |
-| Fuzzing | `cargo fuzz` on the metadata parsers | host (phase 2) |
+| Fuzzing | `scripts/fuzz.sh`: cargo fuzz on full verification with one metadata file replaced by fuzz input, and on canonical JSON | host |
 | Undefined behavior | Miri on the FFI crate (`keelson-ffi`) | host |
 | C static checks | `scripts/c-check.sh`: clang-format, clang-tidy (cert-*, bugprone-*, analyzer) and cppcheck on the C, against the SDP headers | host |
 | Memory errors | `scripts/qnx-valgrind.sh`: keelsond under Memcheck while it installs an update | QNX in QEMU |

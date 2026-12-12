@@ -1,2 +1,6 @@
 /target
 /qnx/vm/
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/

@@ -1,0 +1,34 @@
+[package]
+name = "keelson-fuzz"
+version = "0.0.0"
+description = "libFuzzer targets for the metadata parsers (cargo fuzz, RULEBOOK section 6)"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+keelson-repo = { path = "../crates/keelson-repo" }
+libfuzzer-sys = "0.4"
+serde_json = { version = "1.0.140", default-features = false, features = ["std"] }
+uptane-core = { path = "../crates/uptane-core" }
+
+[[bin]]
+name = "metadata"
+path = "fuzz_targets/metadata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "canonical_json"
+path = "fuzz_targets/canonical_json.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: fuzzing needs nightly and a sanitizer build, the main checks do not.
+[workspace]
+members = ["."]
