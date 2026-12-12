@@ -54,14 +54,15 @@ shutdown_vm() {
         qemu=
     fi
 }
-trap 'status=$?; shutdown_vm; exit $status' EXIT
-
 rm -rf "$work"
 mkdir -p "$work/vm"
 cp "$repo/docs/codelab/greeter.c" "$work/"
 cp -r "$repo/docs/codelab/image" "$work/"
 cp "$key.pub" "$work/vm/ssh-ident.pub"
 {
+    # The steps run in this block's own subshell, which is where boot() records the VM, so the
+    # VM is stopped when this subshell ends, also when a step fails.
+    trap 'status=$?; shutdown_vm; exit $status' EXIT
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
 
