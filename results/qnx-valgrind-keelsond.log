@@ -1,32 +1,32 @@
-date: 2026-12-12T02:33:45Z
-commit: 46e010b
+date: 2026-12-12T02:47:06Z
+commit: 15d145e
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 
-==1789972== Memcheck, a memory error detector
-==1789972== Copyright (C) 2002-2017, and GNU GPL'd, by Julian Seward et al.
-==1789972== Using Valgrind-3.17.0.GIT and LibVEX; rerun with -h for copyright info
-==1789972== Command: /system/bin/keelsond -u 61 -g 61 -s 62:62
-==1789972== Parent PID: 1785874
-==1789972== 
-==1789972== 
-==1789972== Process terminating with default action of signal 15 (SIGTERM)
-==1789972==    at 0x1766FE: MsgReceive (MsgReceive.S:14 in /proc/boot/libc.so.6)
-==1789972==    by 0x16B852: MsgReceive (neutrino_chk.h:546 in /proc/boot/libc.so.6)
-==1789972==    by 0x16B852: dispatch_block_chid (dispatch.c:177 in /proc/boot/libc.so.6)
-==1789972==    by 0x4179D3: main (in /system/bin/keelsond)
-==1789972== 
-==1789972== HEAP SUMMARY:
-==1789972==     in use at exit: 46,512 bytes in 124 blocks
-==1789972==   total heap usage: 2,451 allocs, 2,327 frees, 611,161 bytes allocated
-==1789972== 
-==1789972== LEAK SUMMARY:
-==1789972==    definitely lost: 0 bytes in 0 blocks
-==1789972==    indirectly lost: 0 bytes in 0 blocks
-==1789972==      possibly lost: 0 bytes in 0 blocks
-==1789972==    still reachable: 45,320 bytes in 117 blocks
-==1789972==         suppressed: 1,192 bytes in 7 blocks
-==1789972== Reachable blocks (those to which a pointer was found) are not shown.
-==1789972== To see them, rerun with: --leak-check=full --show-leak-kinds=all
-==1789972== 
-==1789972== For lists of detected and suppressed errors, rerun with: -s
-==1789972== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 40 from 4)
+==1789973== Memcheck, a memory error detector
+==1789973== Copyright (C) 2002-2017, and GNU GPL'd, by Julian Seward et al.
+==1789973== Using Valgrind-3.17.0.GIT and LibVEX; rerun with -h for copyright info
+==1789973== Command: /system/bin/keelsond -u 61 -g 61 -s 62:62
+==1789973== Parent PID: 1785876
+==1789973== 
+==1789973== 
+==1789973== Process terminating with default action of signal 15 (SIGTERM)
+==1789973==    at 0x1766FE: MsgReceive (MsgReceive.S:14 in /proc/boot/libc.so.6)
+==1789973==    by 0x16B852: MsgReceive (neutrino_chk.h:546 in /proc/boot/libc.so.6)
+==1789973==    by 0x16B852: dispatch_block_chid (dispatch.c:177 in /proc/boot/libc.so.6)
+==1789973==    by 0x4179D3: main (in /system/bin/keelsond)
+==1789973== 
+==1789973== HEAP SUMMARY:
+==1789973==     in use at exit: 46,512 bytes in 124 blocks
+==1789973==   total heap usage: 2,451 allocs, 2,327 frees, 611,161 bytes allocated
+==1789973== 
+==1789973== LEAK SUMMARY:
+==1789973==    definitely lost: 0 bytes in 0 blocks
+==1789973==    indirectly lost: 0 bytes in 0 blocks
+==1789973==      possibly lost: 0 bytes in 0 blocks
+==1789973==    still reachable: 45,320 bytes in 117 blocks
+==1789973==         suppressed: 1,192 bytes in 7 blocks
+==1789973== Reachable blocks (those to which a pointer was found) are not shown.
+==1789973== To see them, rerun with: --leak-check=full --show-leak-kinds=all
+==1789973== 
+==1789973== For lists of detected and suppressed errors, rerun with: -s
+==1789973== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 40 from 4)

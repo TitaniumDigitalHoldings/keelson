@@ -1,5 +1,5 @@
-date: 2026-12-12T02:34:46Z
-commit: 46e010b
+date: 2026-12-12T02:48:06Z
+commit: 15d145e
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 image policy: secure
 
@@ -45,10 +45,10 @@ vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
-last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T02:34:22Z (freeze attack refused)
+last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T02:47:44Z (freeze attack refused)
 manifest: report 4 sent to the Director
--- the Director checks the car's manifest: signature verified: ECU dash-01 report 4 runs dashboard-v2.img; attacks detected: Director timestamp.json expired at 2026-12-11T02:34:22Z (freeze attack refused)
--- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T02:34:22Z (freeze attack refused)
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 4 runs dashboard-v2.img; attacks detected: Director timestamp.json expired at 2026-12-11T02:47:44Z (freeze attack refused)
+-- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T02:47:44Z (freeze attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
 == 04-attack-mix-and-match
@@ -125,8 +125,11 @@ manifest: report 10 sent to the Director
 -- after the trial: last: dashboard-v4.img reported healthy and is now installed
 -- current -> slot-a; the service says: dashboard v4 running
 
+== A replay: the Director checks the car's first manifest again
+keelson-repo: ECU dash-01's report 1 is not newer than report 10 (replayed)
+
 == What the service printed, in order (repeated lines counted)
-      1 dashboard v1 running
+      2 dashboard v1 running
       3 dashboard v2 running
       1 dashboard v2: asked to stop, carrying on
       1 dashboard v2 running

@@ -1,5 +1,5 @@
-date: 2026-12-12T02:32:56Z
-commit: 46e010b
+date: 2026-12-12T02:46:13Z
+commit: 15d145e
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 
 case 1, image exits by itself: started 3 times; children of earlier images still running: 0
