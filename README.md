@@ -1,66 +1,137 @@
 # Keelson (working name): secure over-the-air updates for cars on QNX
 
-> Draft, 2026-12-10. The name and the voice of this README wait for the owner's approval before the repository goes public.
+> Draft, 2026-12-11. The name, the voice of this README and the license wait for the owner's approval before the repository goes public.
 
-A car's software update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or a signing key has been stolen. This project is that refusal layer. It implements Uptane, the automotive industry's update-security standard, in Rust for QNX OS 8.0. It is meant to sit in front of an A/B updater such as Mender, deciding whether an update may be installed at all; it does not replace one.
+A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard, in Rust; installs an approved image into the free slot of an A/B pair; and rolls back on its own if the new software does not prove itself healthy. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy.
 
-## Status
+## Evidence of QNX use
 
-Phase 1 is the verification core, `crates/uptane-core`, built and tested on the host. It does Uptane 2.1.0 full verification of the Director and Image repositories: Root rotation, Timestamp, Snapshot and Targets checks, delegations, the Director's ECU and hardware rules, release counters, and image length and hash checks. Every refusal names the attack it stopped.
+Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.0 installed 2026-12-11; the kernel reports `QNX 8.0.0 2026/10/30`). Each line names the files and the log that proves it. Video moments are added after the video is recorded ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)).
 
-The same tests pass on QNX OS 8.0 x86_64 in QEMU (see below).
+| What | QNX technology | Files | Proof |
+|---|---|---|---|
+| The update agent is a resource manager at `/dev/ota`: `cat` it for status, write `check` to update, the service writes `healthy <slot>` | Resource manager framework (`resmgr_attach`, `iofunc_*`, `dispatch_*`), native message passing, client credentials (`ConnectClientInfo_r`) | `qnx/keelsond/keelsond.c` | `results/qnx-demo-timeline.log` (every step is a write to and a read of `/dev/ota`) |
+| A one-second timer drives trial deadlines and keeps the A/B link consistent | Timer delivering a pulse to the resource manager's own channel (`timer_create`, `SIGEV_PULSE_INIT`, `pulse_attach`) | `qnx/keelsond/keelsond.c` (`start_ticks`) | Rollback of the broken v3 in `results/qnx-demo-timeline.log` |
+| The agent gives up root right after attaching its path; its only remaining privilege is becoming the service's account | Process manager abilities with subranges (`procmgr_ability`, `PROCMGR_AID_SETUID`/`SETGID`, root domain denied and locked) | `qnx/keelsond/keelsond.c` (`drop_root`), [DECISIONS D24, D25](DECISIONS.md) | `results/qnx-demo-timeline.log`; QNX's policy generator observed exactly these abilities (`qnx/image/keelson.secpol`, type `keelsond_t`) |
+| The system starts and supervises the agent and the updatable service | System Launch and Monitor (SLM) components, dependencies, repair, users and security types | `qnx/image/snippets/slm.keelson`, `qnx/image/keelson-launch` | "Times SLM started the service's launcher: 1" at the end of `results/qnx-demo-timeline.log` |
+| An enforced security policy: the agent may attach only `/dev/ota`; the service has no privileged ability and no network; even root cannot signal the service | Security policies (`secpolgenerate`, `secpolcompile`, `--secpol=secure`) | `qnx/image/keelson.secpol`, [DECISIONS D28](DECISIONS.md) | `results/qnx-policy-check.log`; the demo log's header reads `image policy: secure` |
+| The image itself: accounts, read-only trust anchors in `/system`, the agent's state in `/data`, the A/B slots | Boot and image customization with the QNX Image Builder (`mkqnximage` snippets, `mkifs`, QNX6 file systems) | `qnx/image/snippets/*`, `scripts/vm.sh`, [DECISIONS D18](DECISIONS.md) | `scripts/vm.sh image` builds it; every log above ran on it |
+| Rust cross-compiled for QNX and linked with the SDP's toolchain | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64`) | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 179 tests pass on the target: `results/qnx-tests-x86_64.log` |
+| Memory and undefined-behavior checking on the target | Valgrind 3.17 and the UndefinedBehaviorSanitizer runtime from the SDP | `scripts/qnx-valgrind.sh`, `scripts/qnx-sanitizers.sh` | `results/qnx-valgrind-keelsond.log`: 0 errors, 0 bytes lost; `results/qnx-sanitizers-keelsond.log`: no reports |
 
-Not yet done, and so not claimed: the QNX layer (A/B boot images, security policy, SLM, `/dev/ota` resource manager), signed version manifests, and interop tests against aktualizr's `uptane-generator`.
+## What the demo shows
 
-## Build and test (host)
+`demo/run-all.sh` plays ten steps against a fresh car and records them in `results/qnx-demo-timeline.log`:
 
-Requirements: Rust via rustup with the stable and `1.85.1` toolchains (1.85.1 is the minimum supported Rust version, the one QNX ships in its own Rust package), `cargo-deny` and `cargo-audit`.
-
-```sh
-scripts/check.sh
-```
-
-That runs, and stops at the first failure:
-
-| Check | Result on 2026-12-10 (WSL Ubuntu 24.04) |
-|---|---|
-| `cargo fmt --all --check` | pass |
-| `cargo clippy --all-targets --locked -- -D warnings` (stable 1.100.1 and 1.85.1) | pass, 0 warnings |
-| `cargo test --locked` (stable 1.100.1 and 1.85.1) | 179 passed, 0 failed: uptane-core 138 (56 unit, 82 integration), updater 36 (19 unit, 17 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 |
-| `cargo deny --locked check` | advisories ok, bans ok, licenses ok, sources ok |
-| `cargo audit` | 0 vulnerabilities in 31 crates |
-
-The core crate has `#![forbid(unsafe_code)]`. How the code is reviewed is in [RULEBOOK.md](RULEBOOK.md), every design choice is in [DECISIONS.md](DECISIONS.md), and how it lines up with UN R155, UN R156, ISO/SAE 21434, ISO 24089 and Uptane is in [STANDARDS-MAP.md](STANDARDS-MAP.md).
-
-## Build and test on QNX OS 8.0 (x86_64, QEMU)
-
-Requirements: QNX SDP 8.0 with the free non-commercial license, Linux or WSL 2 with QEMU, KVM and libvirt's `default` network, and Rust via rustup with the `nightly-2026-12-10` toolchain and its `rust-src` component. Why a pinned nightly: upstream Rust's QNX 8.0 target, `x86_64-pc-qnx`, is tier 3, so the standard library is built from source ([DECISIONS D19](DECISIONS.md)).
-
-```sh
-source ~/qnx800/qnxsdp-env.sh       # or, on WSL with a Windows-hosted SDP: export QNX_SDP_WINDOWS=/mnt/c/Users/<you>/qnx800
-scripts/vm.sh image                 # build the QNX image with mkqnximage
-scripts/vm.sh run                   # boot it under KVM (leave it running)
-scripts/qnx-test.sh                 # cross-build the tests, run them on QNX, log to results/
-```
-
-| Check | Result on 2026-12-11 | Proof |
+| Step | What the server does | What the car does |
 |---|---|---|
-| Workspace tests on QNX OS 8.0 x86_64 in QEMU | 179 passed, 0 failed (same tests as the host) | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| 00 | Assigns the factory image, dashboard v1 | Up to date |
+| 01 | A genuine update, dashboard v2, signed by both repositories | Installs into slot B, switches, v2 reports healthy, installed |
+| 02 | Replays the factory metadata (rollback attack) | REFUSED: rollback attack |
+| 03 | Serves metadata past its expiry (freeze attack) | REFUSED: freeze attack |
+| 04 | Today's Snapshot with an older Targets file (mix-and-match) | REFUSED: mix-and-match attack |
+| 05 | A 4 MiB `timestamp.json` (endless data) | REFUSED: endless data attack, after 16 KiB |
+| 06 | Stolen Director keys assign an image the Image repository never signed | REFUSED: arbitrary software attack |
+| 07 | v3 is approved, but the mirror swaps the file for malware of the same length | REFUSED: hash mismatch, slot untouched |
+| 08 | A genuine v3 that crashes on start | Installs, never reports healthy, ROLLED BACK to v2 on its own, never retried |
+| 09 | The fix, v4 | Installs and reports healthy |
+
+Dashboard v2 also ignores SIGTERM, as a careless service might; the log shows the launcher still replacing it. The payloads are short shell scripts in `demo/dashboard/`, so anyone can read what each version does.
+
+## How it is built
+
+```
+  host (WSL or Linux)                          QNX OS 8.0 in QEMU
+  ------------------------------               ----------------------------------------------
+  keelson-repo: signs Director and Image       SLM
+  repositories, writes the demo steps            keelsond (type keelsond_t, user 61)
+  python3 -m http.server  --- plain HTTP --->      /dev/ota  <-- cat, echo check, echo healthy
+                                                   Rust agent (keelson-ffi -> updater -> uptane-core)
+                                                     state.json, trusted.json, slot-a, slot-b, current
+                                                 keelson-launch (type dashboard_t, user 62)
+                                                   runs /data/keelson/current
+```
+
+| Crate or file | What it is |
+|---|---|
+| `crates/uptane-core` | Uptane 2.1.0 full verification of the Director and Image repositories. No I/O, no clock, no randomness, `#![forbid(unsafe_code)]`. Every refusal names the attack. |
+| `crates/updater` | The vehicle side: HTTP client, A/B slots, trial and rollback, saved state. `#![forbid(unsafe_code)]`. |
+| `crates/keelson-ffi` | Six C functions over the agent for the resource manager; the workspace's only `unsafe` code, checked by Miri. |
+| `qnx/keelsond/keelsond.c` | The QNX resource manager, about 300 lines of C. |
+| `qnx/image/` | Image customization: SLM components, accounts, files, the launcher, the security policy. |
+| `crates/keelson-repo` | Host-only: keys, signed repositories, the demo timeline. |
+
+Why each piece is built the way it is: [DECISIONS.md](DECISIONS.md). The rules every change is reviewed against: [RULEBOOK.md](RULEBOOK.md). How it lines up with UN R155, UN R156, ISO/SAE 21434, ISO 24089 and Uptane: [STANDARDS-MAP.md](STANDARDS-MAP.md) (designed to align with them; not certified).
+
+## Build and run
+
+**Versions.** QNX SDP 8.0 with the free non-commercial license; target QNX OS 8.0 x86_64 in QEMU; host Linux, or WSL 2 Ubuntu 24.04 with the Windows-hosted SDP. Rust: stable and 1.85.1 for the host checks; `nightly-2026-12-10` with `rust-src` for QNX, because upstream Rust's QNX 8.0 target `x86_64-pc-qnx` is tier 3 and its standard library is built from source ([DECISIONS D19](DECISIONS.md)). QEMU with KVM and libvirt's `default` network (`virbr0`, 192.168.122.0/24).
+
+```sh
+source ~/qnx800/qnxsdp-env.sh      # or on WSL: export QNX_SDP_WINDOWS=/mnt/c/Users/<you>/qnx800
+demo/build.sh                      # keelsond for QNX, the demo repositories, the QNX image
+scripts/vm.sh run                  # terminal 1: boot QNX under KVM
+demo/serve.sh                      # terminal 2: serve the repositories
+demo/run-all.sh                    # terminal 3: play the demo, log to results/
+demo/run-step.sh 02-attack-rollback   # or play one step
+```
+
+Target tests run on an image without the security policy, which allows only what the demo does: `VM_SECPOL=no VM_POLICY=none scripts/vm.sh image`, boot it, then `scripts/qnx-test.sh`.
+
+## Results
+
+| Check | Command | Result | Proof |
+|---|---|---|---|
+| Format, Clippy (`-D warnings`) on stable 1.100.1 and 1.85.1 | `scripts/check.sh` | pass, 0 warnings | run on every commit |
+| Host tests on stable and 1.85.1 | `scripts/check.sh` | 179 passed: uptane-core 138 (56 unit, 82 integration), updater 36 (19 unit, 17 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 | run on every commit |
+| Miri on the only `unsafe` code | `scripts/check.sh` | pass | run on every commit |
+| `cargo deny`, `cargo audit` | `scripts/check.sh` | licenses, bans, sources and advisories ok; 0 vulnerabilities in 34 crates | run on every commit |
+| Tests on QNX OS 8.0 x86_64 | `scripts/qnx-test.sh` | 179 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| The demo, under the enforced policy | `demo/run-all.sh` | 6 attacks refused, broken update rolled back, 2 updates installed | [results/qnx-demo-timeline.log](results/qnx-demo-timeline.log) |
+| The policy refuses root | `demo/policy-check.sh` | `Operation not permitted` | [results/qnx-policy-check.log](results/qnx-policy-check.log) |
+| keelsond under Valgrind on QNX | `scripts/qnx-valgrind.sh` | 0 errors; 0 bytes definitely, indirectly or possibly lost | [results/qnx-valgrind-keelsond.log](results/qnx-valgrind-keelsond.log) |
+| keelsond under UndefinedBehaviorSanitizer on QNX | `scripts/qnx-sanitizers.sh` | no reports while it installs and confirms an update | [results/qnx-sanitizers-keelsond.log](results/qnx-sanitizers-keelsond.log) |
+| C formatting and static analysis | `scripts/c-check.sh` | clang-format, clang-tidy (CERT, bugprone, analyzer) and cppcheck: no findings | run before every C commit |
+| Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | see the log | [results/fuzz.log](results/fuzz.log) |
+| Independent review | a reviewer that did not write the code | 3 high, 4 medium and 5 low findings; a re-check found some only partly closed and 3 new problems. All are fixed, the code ones with tests | [DECISIONS D27](DECISIONS.md) |
+
+## Limitations and scope
+
+- **QEMU only.** Everything ran in QNX OS 8.0 x86_64 under QEMU with KVM. Nothing ran on vehicle hardware or on aarch64.
+- **No performance claims.** This project publishes no timings or comparisons of QNX itself; the only measurements are of its own software (test, fuzz and Valgrind counts).
+- **Not certified.** It is designed to align with UN R155, UN R156, ISO/SAE 21434, ISO 24089 and Uptane ([STANDARDS-MAP.md](STANDARDS-MAP.md)); certification applies to a carmaker's processes.
+- **Demo keys and transport.** One key per role, Root keys online and stored on the host (DECISIONS D20); plain HTTP, which Uptane makes safe for integrity but not for privacy (D22).
+- **Health is self-reported.** A new image proves itself by writing `healthy <slot>` to `/dev/ota`; production would add a functional self-test or watchdog (D23).
+- **A/B is per service, not per boot image.** The updated service runs from one of two slots with automatic rollback; switching whole boot images is not built.
+- **Saved state is trusted like a disk.** Planted keys are refused, but whoever can write the agent's state directory could replay its older genuine files (D26); production would use tamper-resistant storage.
+- **The policy is generated, not hand-written.** It allows what the demo did; test binaries need an image without it (D28).
+- **Rust toolchain.** QNX's own Rust package was not installed (it needs a Software Center sign-in); the build uses upstream nightly Rust with the same source (D19).
+- **Not yet done:** signed ECU version manifests, interop tests against aktualizr's `uptane-generator`, the AI red team.
+- **QNX license.** Built with the free non-commercial QNX SDP 8.0 license; a product would need a commercial license.
 
 ## Provenance
 
-What this project builds on. Crates are the ones compiled into `uptane-core`; `cargo deny list` prints every crate with its license.
+What this project builds on. `cargo deny list` prints every crate in the build with its license.
 
 | Source | Author | Version | URL | License | Used for |
 |---|---|---|---|---|---|
-| ed25519-dalek | dalek-cryptography contributors | 3.0.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Ed25519 signature verification |
+| QNX SDP 8.0 (compilers, `mkqnximage`, SLM, secpol tools, Valgrind) | BlackBerry QNX | 8.0, installed 2026-12-11 | https://www.qnx.com/products/everywhere/ | QNX non-commercial license | Target OS, toolchain, image, tools; nothing from it is in this repository |
+| ed25519-dalek | dalek-cryptography contributors | 3.0.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Ed25519 signatures |
 | curve25519-dalek | dalek-cryptography contributors | 5.1.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Curve arithmetic under ed25519-dalek |
 | sha2 | RustCrypto developers | 0.11.0 | https://github.com/RustCrypto/hashes | MIT or Apache-2.0 | SHA-256 and SHA-512 |
 | serde_json | serde-rs contributors | 1.0.157 | https://github.com/serde-rs/json | MIT or Apache-2.0 | JSON parsing |
+| libfuzzer-sys | Rust fuzz project | 0.4 | https://github.com/rust-fuzz/libfuzzer | MIT or Apache-2.0 | Fuzz targets only |
+| Rust toolchains | Rust project | stable 1.100.1, 1.85.1, nightly-2026-12-10 | https://www.rust-lang.org/ | MIT or Apache-2.0 | Build, Clippy, Miri |
+| QEMU | QEMU project | 8.2.2 (Ubuntu) | https://www.qemu.org/ | GPL-2.0 | Runs QNX on the host; not distributed here |
+| clang-tidy, cppcheck | LLVM project; Cppcheck team | 18.1.3; 2.13.0 | https://clang.llvm.org/extra/clang-tidy/, https://cppcheck.sourceforge.io/ | Apache-2.0 with LLVM exception; GPL-3.0 | C static analysis; not distributed here |
 | Uptane Standard for Design and Implementation | Uptane (IEEE-ISTO 6100) | 2.1.0 | https://uptane.org/docs/2.1.0/standard/uptane-standard | Community Specification License 1.0 | The verification procedure |
 | Uptane Deployment Best Practices | Uptane | 2.1.0 | https://uptane.org/docs/2.1.0/deployment/best-practices | Apache-2.0 | Key layout, limits, time |
 | aktualizr | Uptane project | master, read 2026-12-10 | https://github.com/uptane/aktualizr | MPL-2.0 | Read only, to match its metadata format; no code copied |
 | Guides behind the rulebook | Google, SEI CERT, Rust library team | see RULEBOOK.md | see RULEBOOK.md | see RULEBOOK.md | Distilled review and coding rules |
+
+## License
+
+Apache-2.0 is proposed (DECISIONS D15); the LICENSE file is added when the owner confirms.
 
 ## AI disclosure
 
