@@ -1,5 +1,5 @@
-date: 2026-12-11T23:29:11Z
-commit: fa560ca
+date: 2026-12-12T00:00:51Z
+commit: 2efeb02
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 
 == 00-factory
@@ -16,9 +16,9 @@ last: up to date
    A genuine update: dashboard v2, signed by both repositories.
 vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
-installed: nothing
+installed: dashboard-v1.img (release 1)
 slot: b
-on trial: dashboard-v2.img until 2026-12-11T23:29:33Z
+on trial: dashboard-v2.img
 last: installed dashboard-v2.img, waiting for it to report healthy
 -- after the trial: last: dashboard-v2.img reported healthy and is now installed
 -- current -> slot-b; the service says: dashboard v2 running
@@ -39,8 +39,8 @@ vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
-last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-10T23:28:46Z (freeze attack refused)
--- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-10T23:28:46Z (freeze attack refused)
+last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:00:23Z (freeze attack refused)
+-- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:00:23Z (freeze attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
 == 04-attack-mix-and-match
@@ -87,20 +87,20 @@ last: REFUSED (arbitrary software attack): dashboard-v3.img does not match its s
    A genuine but broken update: v3 exits with an error on start, never reports healthy, and the car rolls back on its own.
 vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
-installed: nothing
+installed: dashboard-v2.img (release 2)
 slot: a
-on trial: dashboard-v3.img until 2026-12-11T23:29:39Z
+on trial: dashboard-v3.img
 last: installed dashboard-v3.img, waiting for it to report healthy
--- after the trial: last: ROLLED BACK: dashboard-v3.img did not report healthy in time; the previous image runs again
+-- after the trial: last: ROLLED BACK: dashboard-v3.img did not report healthy in time; the installed image runs again
 -- current -> slot-b; the service says: dashboard v2 running
 
 == 09-fixed-update
    The fix: dashboard v4 installs and reports healthy.
 vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
-installed: nothing
+installed: dashboard-v2.img (release 2)
 slot: a
-on trial: dashboard-v4.img until 2026-12-11T23:30:00Z
+on trial: dashboard-v4.img
 last: installed dashboard-v4.img, waiting for it to report healthy
 -- after the trial: last: dashboard-v4.img reported healthy and is now installed
 -- current -> slot-a; the service says: dashboard v4 running
@@ -108,8 +108,10 @@ last: installed dashboard-v4.img, waiting for it to report healthy
 == What the service printed, in order (repeated lines counted)
       2 dashboard v1 running
       1 dashboard v2 running
-     10 dashboard v3: configuration error, exiting
+      1 dashboard v2: reloading settings
+     11 dashboard v3: configuration error, exiting
       1 dashboard v2 running
+      1 dashboard v2: reloading settings
       1 dashboard v4 running
 
 == Times SLM started the service's launcher: 1
