@@ -6,7 +6,7 @@ A car's update client has one job that matters more than any other: refuse anyth
 
 ## Evidence of QNX use
 
-Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.0 installed 2026-12-11; the kernel reports `QNX 8.0.0 2026/10/30`). Each line names the files and the log that proves it. Video moments are added after the video is recorded ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)).
+Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.0 with the 8.0.6 update, installed 2026-12-11; the kernel reports `QNX 8.0.0 2026/10/30`). Each line names the files and the log that proves it. Video moments are added after the video is recorded ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)).
 
 | What | QNX technology | Files | Proof |
 |---|---|---|---|
@@ -65,7 +65,7 @@ Why each piece is built the way it is: [DECISIONS.md](DECISIONS.md). The rules e
 
 ## Build and run
 
-**Versions.** QNX SDP 8.0 with the free non-commercial license; target QNX OS 8.0 x86_64 in QEMU; host Linux, or WSL 2 Ubuntu 24.04 with the Windows-hosted SDP. Rust: stable and 1.85.1 for the host checks; `nightly-2026-12-10` with `rust-src` for QNX, because upstream Rust's QNX 8.0 target `x86_64-pc-qnx` is tier 3 and its standard library is built from source ([DECISIONS D19](DECISIONS.md)). QEMU with KVM and libvirt's `default` network (`virbr0`, 192.168.122.0/24).
+**Versions.** QNX SDP 8.0 (8.0.6 update, kernel build 2026/10/30) with the free non-commercial license; target QNX OS 8.0 x86_64 in QEMU; host Linux, or WSL 2 Ubuntu 24.04 with the Windows-hosted SDP. Rust: stable and 1.85.1 for the host checks; `nightly-2026-12-10` with `rust-src` for QNX, because upstream Rust's QNX 8.0 target `x86_64-pc-qnx` is tier 3 and its standard library is built from source ([DECISIONS D19](DECISIONS.md)). QEMU with KVM and libvirt's `default` network (`virbr0`, 192.168.122.0/24).
 
 ```sh
 source ~/qnx800/qnxsdp-env.sh      # or on WSL: export QNX_SDP_WINDOWS=/mnt/c/Users/<you>/qnx800
@@ -93,7 +93,7 @@ Target tests run on an image without the security policy, which allows only what
 | keelsond under UndefinedBehaviorSanitizer on QNX | `scripts/qnx-sanitizers.sh` | no reports while it installs and confirms an update | [results/qnx-sanitizers-keelsond.log](results/qnx-sanitizers-keelsond.log) |
 | The launcher leaves nothing of an old image running | `scripts/qnx-launcher-check.sh` | an image's SIGTERM-proof child is stopped when the image exits and when it is replaced | [results/qnx-launcher-check.log](results/qnx-launcher-check.log) |
 | C formatting and static analysis | `scripts/c-check.sh` | clang-format, clang-tidy (CERT, bugprone, analyzer) and cppcheck: no findings | run before every C commit |
-| Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | see the log | [results/fuzz.log](results/fuzz.log) |
+| Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | no crash in 15 minutes per target: full verification with one metadata file replaced by fuzz input, 351,989 runs; canonical JSON, 11,888,499 runs | [results/fuzz.log](results/fuzz.log) |
 | Independent review | a reviewer that did not write the code, three rounds | 3 high, 4 medium and 5 low findings; two re-checks found some only partly closed and 6 new problems. All are fixed, the code ones with tests, except one accepted and documented limit (below) | [DECISIONS D27](DECISIONS.md) |
 
 ## Limitations and scope
@@ -117,7 +117,7 @@ What this project builds on. `cargo deny list` prints every crate in the build w
 
 | Source | Author | Version | URL | License | Used for |
 |---|---|---|---|---|---|
-| QNX SDP 8.0 (compilers, `mkqnximage`, SLM, secpol tools, Valgrind) | BlackBerry QNX | 8.0, installed 2026-12-11 | https://www.qnx.com/products/everywhere/ | QNX non-commercial license | Target OS, toolchain, image, tools; nothing from it is in this repository |
+| QNX SDP 8.0 (compilers, `mkqnximage`, SLM, secpol tools, Valgrind) | BlackBerry QNX | 8.0 with the 8.0.6 update, installed 2026-12-11 | https://www.qnx.com/products/everywhere/ | QNX non-commercial license | Target OS, toolchain, image, tools; nothing from it is in this repository |
 | ed25519-dalek | dalek-cryptography contributors | 3.0.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Ed25519 signatures |
 | curve25519-dalek | dalek-cryptography contributors | 5.1.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Curve arithmetic under ed25519-dalek |
 | sha2 | RustCrypto developers | 0.11.0 | https://github.com/RustCrypto/hashes | MIT or Apache-2.0 | SHA-256 and SHA-512 |

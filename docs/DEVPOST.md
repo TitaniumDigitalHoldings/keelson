@@ -41,6 +41,6 @@ Signed ECU version manifests, interop tests against aktualizr's `uptane-generato
 
 ## Built with
 
-QNX SDP 8.0, QNX OS 8.0, Rust, C, QEMU, Uptane 2.1.0.
+QNX SDP 8.0 (8.0.6 update), QNX OS 8.0, Rust, C, QEMU, Uptane 2.1.0.
 
 AI disclosure: built with an AI-native process.
