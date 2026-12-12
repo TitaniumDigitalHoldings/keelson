@@ -1,6 +1,7 @@
 #!/bin/bash
-# Static checks for the C in this repository (RULEBOOK S10): clang-tidy with the CERT, bugprone
-# and clang analyzer checks against the QNX SDP's own headers, then cppcheck. Warnings fail.
+# Static checks for the C in this repository (RULEBOOK S10): clang-format (.clang-format), then
+# clang-tidy with the CERT, bugprone and clang analyzer checks against the QNX SDP's own headers,
+# then cppcheck. Warnings fail.
 # Needs clang-tidy, cppcheck, and the SDP as QNX_SDP_WINDOWS (WSL) or QNX_TARGET and QNX_HOST.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,6 +15,8 @@ else
     compiler_headers=$(ls -d "$QNX_HOST"/usr/lib/gcc/x86_64-pc-nto-qnx8.0.0/*/include | head -n 1)
 fi
 sources=(qnx/keelsond/keelsond.c)
+
+clang-format --dry-run --Werror "${sources[@]}"
 
 # The Annex K check is off: QNX's C library has no fprintf_s or memcpy_s, and the one memcpy
 # is bounded just before it.

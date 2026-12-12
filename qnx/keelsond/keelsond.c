@@ -180,6 +180,8 @@ static int start_ticks(dispatch_t *dpp)
  * attached, which is the only step that needs root. */
 static int drop_root(uid_t uid, gid_t gid, uid_t to_uid, gid_t to_gid)
 {
+    /* One ability operation per line. */
+    /* clang-format off */
     int rc = procmgr_ability(0,
         PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SETUID,
         PROCMGR_ADN_NONROOT | PROCMGR_AOP_SUBRANGE | PROCMGR_AOP_LOCK | PROCMGR_AID_SETUID,
@@ -188,6 +190,7 @@ static int drop_root(uid_t uid, gid_t gid, uid_t to_uid, gid_t to_gid)
         PROCMGR_ADN_NONROOT | PROCMGR_AOP_SUBRANGE | PROCMGR_AOP_LOCK | PROCMGR_AID_SETGID,
         (uint64_t)to_gid, (uint64_t)to_gid,
         PROCMGR_AID_EOL);
+    /* clang-format on */
     if (rc != EOK) {
         errno = rc;
         return -1;
@@ -241,11 +244,26 @@ int main(int argc, char **argv)
     int opt;
     while ((opt = getopt(argc, argv, "c:u:g:s:")) != -1) {
         switch (opt) {
-        case 'c': config = optarg; break;
-        case 'u': if (parse_id(optarg, &uid) == -1) usage(); break;
-        case 'g': if (parse_id(optarg, &gid) == -1) usage(); break;
-        case 's': if (parse_account(optarg, &service, &service_gid) == -1) usage(); break;
-        default: usage();
+        case 'c':
+            config = optarg;
+            break;
+        case 'u':
+            if (parse_id(optarg, &uid) == -1) {
+                usage();
+            }
+            break;
+        case 'g':
+            if (parse_id(optarg, &gid) == -1) {
+                usage();
+            }
+            break;
+        case 's':
+            if (parse_account(optarg, &service, &service_gid) == -1) {
+                usage();
+            }
+            break;
+        default:
+            usage();
         }
     }
     /* The service must not share the agent's account, or it could write the
@@ -272,7 +290,9 @@ int main(int argc, char **argv)
     memset(&resmgr_attr, 0, sizeof resmgr_attr);
     resmgr_attr.nparts_max = 1;
     resmgr_attr.msg_max_size = 2048;
-    if (resmgr_attach(dpp, &resmgr_attr, "/dev/ota", _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &ota_attr) == -1) {
+    int id =
+        resmgr_attach(dpp, &resmgr_attr, "/dev/ota", _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &ota_attr);
+    if (id == -1) {
         perror("keelsond: resmgr_attach /dev/ota");
         return EXIT_FAILURE;
     }

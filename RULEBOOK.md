@@ -95,7 +95,7 @@ From the Uptane Standard 2.1.0 and the Uptane Deployment Best Practices 2.1.0.
 | Licenses, bans, sources | `cargo deny check` | host |
 | Fuzzing | `cargo fuzz` on the metadata parsers | host (phase 2) |
 | Undefined behavior | Miri on the FFI crate (`keelson-ffi`) | host |
-| C static checks | `scripts/c-check.sh`: clang-tidy (cert-*, bugprone-*, analyzer) and cppcheck on the C, against the SDP headers | host |
+| C static checks | `scripts/c-check.sh`: clang-format, clang-tidy (cert-*, bugprone-*, analyzer) and cppcheck on the C, against the SDP headers | host |
 | Memory errors | `scripts/qnx-valgrind.sh`: keelsond under Memcheck while it installs an update | QNX in QEMU |
 | Tests on target | `scripts/qnx-test.sh`: every workspace test binary run on QNX 8.0 | QNX in QEMU |
 

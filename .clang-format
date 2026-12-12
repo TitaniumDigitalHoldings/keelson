@@ -1,0 +1,10 @@
+# C style for qnx/keelsond (RULEBOOK section 6): LLVM's, with four-space indents,
+# function braces on their own line, and braces around every if and loop body.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 110
+BreakBeforeBraces: Linux
+AllowShortCaseLabelsOnASingleLine: false
+InsertBraces: true
+IndentCaseLabels: false
+SortIncludes: Never
