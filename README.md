@@ -26,7 +26,7 @@ That runs, and stops at the first failure:
 |---|---|
 | `cargo fmt --all --check` | pass |
 | `cargo clippy --all-targets --locked -- -D warnings` (stable 1.100.1 and 1.85.1) | pass, 0 warnings |
-| `cargo test --locked` (stable 1.100.1 and 1.85.1) | 175 passed, 0 failed: uptane-core 137 (56 unit, 81 integration), updater 33 (19 unit, 14 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 |
+| `cargo test --locked` (stable 1.100.1 and 1.85.1) | 179 passed, 0 failed: uptane-core 138 (56 unit, 82 integration), updater 36 (19 unit, 17 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 |
 | `cargo deny --locked check` | advisories ok, bans ok, licenses ok, sources ok |
 | `cargo audit` | 0 vulnerabilities in 31 crates |
 
@@ -45,7 +45,7 @@ scripts/qnx-test.sh                 # cross-build the tests, run them on QNX, lo
 
 | Check | Result on 2026-12-11 | Proof |
 |---|---|---|
-| Workspace tests on QNX OS 8.0 x86_64 in QEMU | 175 passed, 0 failed (same tests as the host) | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| Workspace tests on QNX OS 8.0 x86_64 in QEMU | 179 passed, 0 failed (same tests as the host) | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
 
 ## Provenance
 

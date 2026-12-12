@@ -1,5 +1,5 @@
-date: 2026-12-12T00:01:31Z
-commit: 2efeb02
+date: 2026-12-12T00:16:05Z
+commit: 80563d5
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 rustc: rustc 1.102.0-nightly (4d56d8a17 2026-12-09)
 
@@ -47,11 +47,11 @@ test metadata::tests::accepts_only_the_two_known_type_spellings ... ok
 test metadata::tests::parses_a_root ... ok
 test metadata::tests::reads_uptane_custom_fields ... ok
 test metadata::tests::refuses_unknown_hash_algorithms ... ok
-test metadata::tests::refuses_unsupported_and_unsafe_delegations ... ok
 test keys::tests::junk_signatures_cost_one_attempt_per_key_id ... ok
+test metadata::tests::rejects_bad_roots ... ok
+test metadata::tests::refuses_unsupported_and_unsafe_delegations ... ok
 test metadata::tests::rejects_files_that_are_not_metadata ... ok
 test metadata::tests::rejects_floats_in_signed_data ... ok
-test metadata::tests::rejects_bad_roots ... ok
 test metadata::tests::snapshot_must_list_targets ... ok
 test metadata::tests::timestamp_must_carry_snapshot_hashes ... ok
 test metadata::tests::timestamp_must_list_snapshot ... ok
@@ -92,27 +92,6 @@ test tests::open_reports_why_it_failed ... ok
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 
-== agent-73762d3c06f0c13c
-
-running 14 tests
-test a_download_cut_short_is_not_called_an_attack ... ok
-test a_clock_set_back_cannot_revive_expired_metadata ... ok
-test a_switch_back_that_fails_is_retried_by_the_next_tick ... ok
-test an_unreachable_server_is_not_called_an_attack ... ok
-test a_rollback_after_a_power_loss_cannot_lower_the_release ... ok
-test a_switch_cut_short_by_a_power_loss_is_completed_at_the_next_start ... ok
-test refuses_an_endless_timestamp_without_reading_it_all ... ok
-test installs_an_approved_image_and_keeps_it_once_healthy ... ok
-test refuses_a_swapped_image_and_keeps_the_running_one ... ok
-test keeps_a_trial_across_a_restart_of_the_updater ... ok
-test reports_up_to_date_when_the_car_runs_what_the_director_assigns ... ok
-test time_before_the_first_tick_does_not_count_against_the_trial ... ok
-test rolls_back_an_image_that_never_reports_healthy_and_never_retries_it ... ok
-test refuses_replayed_older_metadata_over_http ... ok
-
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.46s
-
-
 == updater-f5ed8ca7b04f71d3
 
 running 19 tests
@@ -132,20 +111,44 @@ test state::tests::hex_round_trips_and_rejects_odd_input ... ok
 test state::tests::refuses_a_malformed_file ... ok
 test files::tests::replaces_the_whole_file_and_leaves_no_temporary ... ok
 test state::tests::saved_metadata_survives_a_round_trip_and_may_be_absent ... ok
-test state::tests::survives_a_round_trip_through_the_file ... ok
 test slots::tests::writes_a_matching_image_and_switches_current_to_it ... ok
+test state::tests::survives_a_round_trip_through_the_file ... ok
 test http::tests::a_server_that_drips_its_headers_hits_the_deadline ... ok
 
 test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
 
 
+== agent-73762d3c06f0c13c
+
+running 17 tests
+test a_download_cut_short_is_not_called_an_attack ... ok
+test a_clock_set_back_cannot_revive_expired_metadata ... ok
+test a_service_started_before_the_link_was_fixed_is_restarted ... ok
+test an_unreachable_server_is_not_called_an_attack ... ok
+test a_rollback_after_a_power_loss_cannot_lower_the_release ... ok
+test a_switch_cut_short_by_a_power_loss_is_completed_at_the_next_start ... ok
+test a_switch_back_that_fails_is_retried_by_the_next_tick ... ok
+test refuses_an_endless_timestamp_without_reading_it_all ... ok
+test refuses_a_swapped_image_and_keeps_the_running_one ... ok
+test installs_an_approved_image_and_keeps_it_once_healthy ... ok
+test keeps_a_trial_across_a_restart_of_the_updater ... ok
+test reports_up_to_date_when_the_car_runs_what_the_director_assigns ... ok
+test refuses_replayed_older_metadata_over_http ... ok
+test saved_state_cannot_bring_in_keys_the_provisioned_roots_never_signed ... ok
+test rolls_back_an_image_that_never_reports_healthy_and_never_retries_it ... ok
+test time_before_the_first_tick_does_not_count_against_the_trial ... ok
+test restarts_during_a_trial_cannot_postpone_its_end_forever ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.95s
+
+
 == verification-fdab849a4190b16d
 
-running 81 tests
+running 82 tests
 test accepts::approves_an_image_both_repositories_signed ... ok
 test accepts::accepts_aktualizr_style_metadata ... ok
-test accepts::approves_one_image_per_ecu ... ok
 test accepts::a_missing_release_counter_counts_as_zero ... ok
+test accepts::approves_one_image_per_ecu ... ok
 test accepts::director_with_no_images_must_name_this_vehicle ... ok
 test accepts::fetches_files_in_the_order_the_standard_gives ... ok
 test accepts::follows_a_delegation_to_a_supplier ... ok
@@ -182,8 +185,8 @@ test mismatch::every_listed_image_is_cross_checked_not_only_new_ones ... ok
 test mismatch::refuses_a_director_with_even_an_empty_delegations_section ... ok
 test mismatch::refuses_an_ecu_that_is_not_in_this_vehicle ... ok
 test mismatch::refuses_an_image_for_the_wrong_hardware ... ok
-test mismatch::refuses_an_image_name_the_ecu_does_not_accept ... ok
 test mismatch::refuses_an_image_repository_entry_that_names_no_hardware ... ok
+test mismatch::refuses_an_image_name_the_ecu_does_not_accept ... ok
 test mismatch::refuses_an_image_the_image_repository_never_signed ... ok
 test mismatch::refuses_when_lengths_differ ... ok
 test mismatch::refuses_when_release_counters_differ ... ok
@@ -194,35 +197,36 @@ test mix_and_match::refuses_a_file_of_one_role_served_as_another ... ok
 test mix_and_match::refuses_a_snapshot_the_timestamp_does_not_describe ... ok
 test mix_and_match::refuses_targets_of_a_version_the_snapshot_does_not_list ... ok
 test mix_and_match::refuses_targets_the_snapshot_hashes_do_not_describe ... ok
-test restart::nothing_saved_is_not_a_state ... ok
 test mix_and_match::refuses_two_images_for_one_ecu ... ok
 test restart::a_saved_file_signed_by_another_key_is_refused ... ok
+test restart::a_saved_root_that_does_not_chain_to_the_provisioned_one_is_refused ... ok
+test restart::nothing_saved_means_the_provisioned_roots ... ok
 test restart::older_metadata_is_still_refused_after_a_restart ... ok
 test restart::keys_rotated_out_stay_out_after_a_restart ... ok
 test restart::the_release_floor_survives_a_restart ... ok
+test rollback::an_install_the_platform_records_raises_the_floor ... ok
 test rollback::a_missing_release_counter_cannot_undercut_an_installed_one ... ok
-test rollback::an_install_recorded_after_a_restart_raises_the_floor ... ok
-test rollback::an_install_recorded_after_a_restart_still_cannot_go_down ... ok
+test rollback::an_install_the_platform_records_still_cannot_go_down ... ok
 test rollback::director_metadata_verified_in_a_refused_cycle_stays_trusted ... ok
 test rollback::refuses_a_new_snapshot_that_points_to_older_targets ... ok
 test rollback::refuses_a_new_timestamp_that_points_to_an_older_snapshot ... ok
-test rollback::refuses_a_root_that_skips_a_version ... ok
 test rollback::refuses_a_replayed_older_timestamp ... ok
+test rollback::refuses_a_root_that_skips_a_version ... ok
 test rollback::refuses_a_snapshot_that_drops_a_delegated_role ... ok
 test rollback::refuses_an_image_older_than_the_installed_one ... ok
-test rollback::refuses_to_record_an_older_install ... ok
 test rollback::refuses_an_image_older_than_the_last_assignment ... ok
+test rollback::refuses_to_record_an_older_install ... ok
 test signatures::refuses_a_root_its_own_new_keys_did_not_sign ... ok
 test rollback::the_director_alone_cannot_raise_the_release_floor ... ok
-test rollback::the_release_floor_survives_an_empty_director_cycle ... ok
 test signatures::one_key_signing_twice_is_one_signature ... ok
+test rollback::the_release_floor_survives_an_empty_director_cycle ... ok
 test signatures::refuses_a_root_signed_only_by_an_attacker ... ok
 test signatures::refuses_director_targets_signed_by_an_attacker ... ok
-test signatures::refuses_delegated_metadata_signed_by_the_wrong_key ... ok
 test signatures::refuses_image_bytes_the_metadata_does_not_describe ... ok
+test signatures::refuses_delegated_metadata_signed_by_the_wrong_key ... ok
 test signatures::refuses_metadata_changed_after_signing ... ok
 test signatures::refuses_unsigned_image_targets ... ok
 test signatures::two_of_two_root_keys_are_needed_to_rotate ... ok
 
-test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.78s
+test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.83s
 

@@ -1,5 +1,5 @@
-date: 2026-12-12T00:00:51Z
-commit: 2efeb02
+date: 2026-12-12T00:15:23Z
+commit: 80563d5
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 
 == 00-factory
@@ -39,8 +39,8 @@ vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
-last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:00:23Z (freeze attack refused)
--- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:00:23Z (freeze attack refused)
+last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:14:18Z (freeze attack refused)
+-- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T00:14:18Z (freeze attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
 == 04-attack-mix-and-match
@@ -106,12 +106,14 @@ last: installed dashboard-v4.img, waiting for it to report healthy
 -- current -> slot-a; the service says: dashboard v4 running
 
 == What the service printed, in order (repeated lines counted)
-      2 dashboard v1 running
+      1 dashboard v1 running
       1 dashboard v2 running
-      1 dashboard v2: reloading settings
-     11 dashboard v3: configuration error, exiting
+      1 dashboard v2: asked to stop, carrying on
       1 dashboard v2 running
-      1 dashboard v2: reloading settings
+     10 dashboard v3: configuration error, exiting
+      1 dashboard v2 running
+      1 dashboard v2: asked to stop, carrying on
+      1 dashboard v2 running
       1 dashboard v4 running
 
 == Times SLM started the service's launcher: 1
