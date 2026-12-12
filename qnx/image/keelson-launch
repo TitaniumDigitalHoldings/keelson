@@ -10,24 +10,31 @@
 # The agent signals this one process, found through this file.
 echo $$ > /data/dashboard/launcher.pid
 # Job control puts each image in a process group of its own, so stopping an
-# image also stops every process it started.
+# image also stops every process it started. Some shells turn it off when they
+# have no terminal; then nothing could be stopped, so refuse to run.
 set -m
+case $- in
+*m*) ;;
+*)
+    echo "keelson-launch: this shell has no job control" >&2
+    exit 1
+    ;;
+esac
 
 child=
 killer=
 
 # Stop the running image's process group: SIGTERM, then SIGKILL two seconds
-# later in case it ignores or handles SIGTERM. A stop already under way is
-# left alone. The image is waited for in the main loop.
-stop_image() {
-    restart=now
+# later in case a process ignores or handles SIGTERM. A stop already under way
+# is left alone.
+stop_group() {
     if [ -n "$child" ] && [ -z "$killer" ]; then
         kill -s TERM -- "-$child" 2>/dev/null
         (sleep 2; kill -s KILL -- "-$child" 2>/dev/null) &
         killer=$!
     fi
 }
-trap stop_image HUP
+trap 'restart=now; stop_group' HUP
 
 while :; do
     restart=
@@ -37,6 +44,15 @@ while :; do
     # A trapped SIGHUP ends a wait early, so wait until the image is gone.
     while kill -s 0 "$child" 2>/dev/null; do
         wait "$child"
+    done
+    # Processes the image started can outlive it in its group. Stop them too,
+    # and start nothing new until the group is empty.
+    if kill -s 0 -- "-$child" 2>/dev/null; then
+        stop_group
+    fi
+    while kill -s 0 -- "-$child" 2>/dev/null; do
+        sleep 1 &
+        wait $!
     done
     # Cancel a pending SIGKILL before the group's ID can belong to anything else.
     if [ -n "$killer" ]; then

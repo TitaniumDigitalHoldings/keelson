@@ -52,9 +52,9 @@ impl Services for ServiceAccount {
         let uid = self.uid.try_into().map_err(out_of_range)?;
         let gid = self.gid.try_into().map_err(out_of_range)?;
         // The path is an argument, never part of the command text, and the file
-        // must hold one process ID: never "-1" or a group, whoever wrote it.
-        let script =
-            r#"pid=$(cat "$1") && case $pid in ""|*[!0-9]*) exit 2 ;; esac && kill -s HUP "$pid""#;
+        // must hold one process ID: never 0 (the helper's own group), "-1" or a
+        // group, whoever wrote it.
+        let script = r#"pid=$(cat "$1") && case $pid in ""|0|*[!0-9]*) exit 2 ;; esac && kill -s HUP "$pid""#;
         let status = Command::new("/bin/sh")
             .args(["-c", script, "keelson-restart"])
             .arg(&self.pid_file)
@@ -523,7 +523,53 @@ impl Fetcher for Repositories<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::printable;
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Command;
+
+    use super::{printable, ServiceAccount, Services};
+    use crate::testing::TempDir;
+
+    /// The account that owns a file this test creates, which the restart
+    /// helper may always change to.
+    fn own_account(dir: &TempDir) -> ServiceAccount {
+        let pid_file = dir.path().join("launcher.pid");
+        fs::write(&pid_file, "").unwrap();
+        let owner = fs::metadata(&pid_file).unwrap();
+        ServiceAccount {
+            uid: owner.uid().try_into().unwrap(),
+            gid: owner.gid().try_into().unwrap(),
+            pid_file,
+        }
+    }
+
+    #[test]
+    fn refuses_a_pid_file_that_does_not_name_one_process() {
+        let dir = TempDir::new("restart-refused");
+        let mut account = own_account(&dir);
+        let injected = dir.path().join("injected");
+        let attempt = format!("$(touch {})", injected.display());
+        for content in ["", "0", "-99999", "99999 1", "1a", attempt.as_str()] {
+            fs::write(&account.pid_file, content).unwrap();
+            let error = account.restart().unwrap_err();
+            assert!(
+                error.to_string().ends_with("exit status: 2"),
+                "{content:?}: {error}"
+            );
+        }
+        assert!(!injected.exists(), "the file's text was run as a command");
+    }
+
+    #[test]
+    fn sends_sighup_to_the_process_the_pid_file_names() {
+        let dir = TempDir::new("restart-sent");
+        let mut account = own_account(&dir);
+        let mut launcher = Command::new("sleep").arg("30").spawn().unwrap();
+        fs::write(&account.pid_file, format!("{}\n", launcher.id())).unwrap();
+        account.restart().unwrap();
+        assert_eq!(launcher.wait().unwrap().signal(), Some(1));
+    }
 
     #[test]
     fn control_characters_cannot_add_lines_to_the_status() {
