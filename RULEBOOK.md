@@ -49,7 +49,7 @@ Distilled from the SEI CERT C and C++ secure coding standards, with the principl
 | S7 | Random numbers come only from the operating system's secure generator. On QNX we read `/dev/urandom` directly until the `getrandom` crate ships QNX 8 support. | CERT MSC30-C, MSC32-C |
 | S8 | Writes to the system are done to a temporary file, synced, then renamed into place, so a crash never leaves a half-written image. Check-then-use races on paths are avoided. | CERT FIO45-C |
 | S9 | Least privilege: only the updater may write system files, and the updater may write nothing else. On QNX this is enforced by a security policy, not by convention. | CERT and AUTOSAR principle of minimal rights |
-| S10 | C code (resource manager only): no unbounded string functions, every buffer length checked, every return value checked, no undefined behavior, no dynamic allocation in the request path. Checked by `clang-tidy` (cert-* checks), `cppcheck`, sanitizers and Valgrind. | CERT C MEM, STR, ARR, EXP chapters; MISRA C principles |
+| S10 | C code (resource manager only): no unbounded string functions, every buffer length checked, every return value checked, no undefined behavior, no dynamic allocation in the request path. Checked by `clang-tidy` (cert-*, bugprone-* and analyzer checks) and `cppcheck` (`scripts/c-check.sh`), and by Valgrind's Memcheck on the target (`scripts/qnx-valgrind.sh`). | CERT C MEM, STR, ARR, EXP chapters; MISRA C principles |
 
 ## 4. Rust rules
 
@@ -95,8 +95,9 @@ From the Uptane Standard 2.1.0 and the Uptane Deployment Best Practices 2.1.0.
 | Licenses, bans, sources | `cargo deny check` | host |
 | Fuzzing | `cargo fuzz` on the metadata parsers | host (phase 2) |
 | Undefined behavior | Miri on the FFI crate (`keelson-ffi`) | host |
-| Memory errors | Valgrind on the QNX target | QNX in QEMU (phase 2) |
-| Tests on target | test binary run on QNX 8.0 | QNX in QEMU (phase 2) |
+| C static checks | `scripts/c-check.sh`: clang-tidy (cert-*, bugprone-*, analyzer) and cppcheck on the C, against the SDP headers | host |
+| Memory errors | `scripts/qnx-valgrind.sh`: keelsond under Memcheck while it installs an update | QNX in QEMU |
+| Tests on target | `scripts/qnx-test.sh`: every workspace test binary run on QNX 8.0 | QNX in QEMU |
 
 ## 7. Wording rules for anything a person reads
 

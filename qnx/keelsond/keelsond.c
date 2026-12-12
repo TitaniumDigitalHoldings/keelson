@@ -54,7 +54,7 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
     if (ocb->offset == 0) {
         size_t full = keelson_status(agent, status_text, sizeof status_text);
         status_len = full < sizeof status_text ? full : sizeof status_text - 1;
-        ocb->attr->nbytes = status_len;
+        ocb->attr->nbytes = (off_t)status_len; /* at most STATUS_MAX */
     }
     size_t offset = ocb->offset < 0 ? status_len : (size_t)ocb->offset;
     size_t left = offset < status_len ? status_len - offset : 0;
@@ -141,10 +141,10 @@ static int on_tick(message_context_t *ctp, int code, unsigned flags, void *handl
     (void)handle;
     switch (keelson_tick(agent)) {
     case 1:
-        fprintf(stderr, "keelsond: the image on trial did not report healthy; rolled back\n");
+        (void)fprintf(stderr, "keelsond: the image on trial did not report healthy; rolled back\n");
         break;
     case -1:
-        fprintf(stderr, "keelsond: tick failed; the next tick tries again\n");
+        (void)fprintf(stderr, "keelsond: tick failed; the next tick tries again\n");
         break;
     default:
         break;
@@ -230,7 +230,7 @@ static int parse_account(const char *text, long *uid, long *gid)
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: keelsond -u uid -g gid -s service_uid:service_gid [-c config.json]\n");
+    (void)fprintf(stderr, "usage: keelsond -u uid -g gid -s service_uid:service_gid [-c config.json]\n");
     exit(EXIT_FAILURE);
 }
 
@@ -288,10 +288,10 @@ int main(int argc, char **argv)
     char error[256];
     agent = keelson_open(config, (int)service, (int)service_gid, error, sizeof error);
     if (agent == NULL) {
-        fprintf(stderr, "keelsond: %s\n", error);
+        (void)fprintf(stderr, "keelsond: %s\n", error);
         return EXIT_FAILURE;
     }
-    fprintf(stderr, "keelsond: serving /dev/ota as uid %ld\n", uid);
+    (void)fprintf(stderr, "keelsond: serving /dev/ota as uid %ld\n", uid);
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     if (ctp == NULL) {

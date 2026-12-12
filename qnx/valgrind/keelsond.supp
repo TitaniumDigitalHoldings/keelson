@@ -1,0 +1,24 @@
+# Valgrind suppressions for keelsond on QNX (scripts/qnx-valgrind.sh).
+#
+# Rust's std passes a struct timeval to setsockopt to set a socket timeout. On
+# QNX x86_64 time_t is 64 bits and suseconds_t 32 bits (sys/target_nto.h), so
+# the structure ends in four padding bytes that std does not zero, and Memcheck
+# reports them as uninitialised when the call goes out through MsgSendv. The
+# report comes from std, not from this repository, and the padding carries no
+# value. Each entry matches only that std function.
+{
+   rust-std-set-read-timeout-padding
+   Memcheck:Param
+   MsgSendv(siov[1])
+   fun:MsgSendv
+   fun:setsockopt
+   fun:*TcpStream16set_read_timeout
+}
+{
+   rust-std-set-write-timeout-padding
+   Memcheck:Param
+   MsgSendv(siov[1])
+   fun:MsgSendv
+   fun:setsockopt
+   fun:*TcpStream17set_write_timeout
+}
