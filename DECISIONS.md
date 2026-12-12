@@ -127,9 +127,9 @@ Timings or functional evaluations of QNX itself, and any QNX versus other operat
 
 **Why.** WSL Ubuntu 24.04 is where QEMU and the `virbr0` bridge for the QNX guest already live, `cargo fuzz` needs Linux, and Rust was not installed anywhere on the machine.
 
-## D15. License (proposed, the owner decides)
+## D15. License: Apache-2.0
 
-**Proposal.** Apache-2.0: OSI approved, permissive, and includes an explicit patent grant, which matters in automotive. The `license` field in `Cargo.toml` says Apache-2.0; the LICENSE file is added only after the owner confirms.
+**Decision.** Apache-2.0: OSI approved, permissive, and includes an explicit patent grant, which matters in automotive. Proposed in phase 1 and confirmed by the owner on 2026-12-11. `LICENSE` holds the license text exactly as the Apache Software Foundation publishes it, so code hosts detect it, and every crate's `license` field says Apache-2.0.
 
 ## D16. Default limits
 

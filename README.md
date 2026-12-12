@@ -1,6 +1,6 @@
-# Keelson (working name): secure over-the-air updates for cars on QNX
+# Keelson: secure over-the-air updates for cars on QNX
 
-> Draft, 2026-12-11. The name, the voice of this README and the license wait for the owner's approval before the repository goes public.
+> Draft, 2026-12-11. The owner reads the voice of this README before the repository goes public.
 
 A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard, in Rust; installs an approved image into the free slot of an A/B pair; and rolls back on its own if the new software does not prove itself healthy. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy.
 
@@ -133,7 +133,7 @@ What this project builds on. `cargo deny list` prints every crate in the build w
 
 ## License
 
-Apache-2.0 is proposed (DECISIONS D15); the LICENSE file is added when the owner confirms.
+Apache-2.0: see [LICENSE](LICENSE). Why this license: DECISIONS D15.
 
 ## AI disclosure
 
