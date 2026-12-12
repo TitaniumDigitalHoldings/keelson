@@ -1,5 +1,5 @@
-date: 2026-12-12T01:15:38Z
-commit: bada7b6
+date: 2026-12-12T02:34:08Z
+commit: 46e010b
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 build: qcc -fsanitize=undefined -fno-sanitize-recover=all
 
@@ -9,18 +9,21 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v1.img (release 1)
 slot: a
 last: factory install: dashboard-v1.img
+manifest: none sent yet
 vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v1.img (release 1)
 slot: b
 on trial: dashboard-v2.img
 last: installed dashboard-v2.img, waiting for it to report healthy; restart failed: kill as uid 62 exit status: 1
+manifest: report 1 sent to the Director
 vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
 last: dashboard-v2.img reported healthy and is now installed
+manifest: report 1 sent to the Director
 
 == keelsond-sanitized's own output (a sanitizer report would appear here)
 keelsond: serving /dev/ota as uid 61
-keelson-restart: kill: 81940: No such process
+keelson-restart: kill: 81939: No such process

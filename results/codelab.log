@@ -1,0 +1,47 @@
+date: 2026-12-12T02:35:35Z
+commit: 46e010b
+
+== Step 1: build greeter
+$ qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c
+greeter: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=c113f575b4783bed725642514633b577, with debug_info, not stripped
+
+== Step 2: build an image that records a policy
+$ ssh-keygen -q -t rsa -N '' -C '' -f local/misc_files/ssh_host_rsa_key (and ed25519)
+$ mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 --ssh-ident=... --slm=yes --secpol=develop --policy=none --extra-dirs=../image
+output/disk-qemu.vmdk
+output/ifs.bin
+
+== Step 3: boot it and read /dev/greeting
+QNX greeter 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+$ cat /dev/greeting
+hello from greeter, pid 217102, running as uid 70
+
+== Step 4: save the recorded policy
+$ cat /dev/secpolgenerate/policy > ../greeter.secpol
+492 lines; the rules for greeter_t:
+allow_attach greeter_t {
+    /dev/greeting
+};
+allow greeter_t self:ability {
+    setuid:70
+    setgid:70
+    pathspace
+    prot_exec
+    map_fixed
+    public_channel
+};
+
+== Step 5: build the image that enforces it
+$ mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 --ssh-ident=... --slm=yes --secpol=secure --policy=../greeter.secpol --extra-dirs=../image
+output/disk-qemu.vmdk
+output/ifs.bin
+
+== Step 6: boot it, read /dev/greeting, and try to stop greeter as root
+$ cat /dev/greeting
+hello from greeter, pid 106509, running as uid 70
+$ id; kill -s TERM 106509
+uid=0(root) gid=0(root) groups=0(root)
+sh: kill: 106509: Operation not permitted
+exit status 1
+$ cat /dev/greeting
+hello from greeter, pid 106509, running as uid 70

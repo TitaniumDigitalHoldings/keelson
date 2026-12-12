@@ -1,5 +1,5 @@
-date: 2026-12-12T01:16:13Z
-commit: bada7b6
+date: 2026-12-12T02:34:46Z
+commit: 46e010b
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 image policy: secure
 
@@ -10,6 +10,8 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v1.img (release 1)
 slot: a
 last: up to date
+manifest: report 1 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 1 runs dashboard-v1.img; attacks detected: none
 -- after the trial: last: up to date
 -- current -> slot-a; the service says: dashboard v1 running
 
@@ -17,10 +19,11 @@ last: up to date
    A genuine update: dashboard v2, signed by both repositories.
 vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
-installed: dashboard-v1.img (release 1)
+installed: dashboard-v2.img (release 2)
 slot: b
-on trial: dashboard-v2.img
-last: installed dashboard-v2.img, waiting for it to report healthy
+last: dashboard-v2.img reported healthy and is now installed
+manifest: report 2 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 2 runs dashboard-v1.img; attacks detected: none
 -- after the trial: last: dashboard-v2.img reported healthy and is now installed
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -31,6 +34,8 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
 last: REFUSED (rollback attack): Director timestamp.json is version 1, older than trusted version 2 (rollback attack refused)
+manifest: report 3 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 3 runs dashboard-v2.img; attacks detected: Director timestamp.json is version 1, older than trusted version 2 (rollback attack refused)
 -- after the trial: last: REFUSED (rollback attack): Director timestamp.json is version 1, older than trusted version 2 (rollback attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -40,8 +45,10 @@ vehicle: KEELSON-DEMO-0001
 ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
-last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T01:15:51Z (freeze attack refused)
--- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T01:15:51Z (freeze attack refused)
+last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T02:34:22Z (freeze attack refused)
+manifest: report 4 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 4 runs dashboard-v2.img; attacks detected: Director timestamp.json expired at 2026-12-11T02:34:22Z (freeze attack refused)
+-- after the trial: last: REFUSED (freeze attack): Director timestamp.json expired at 2026-12-11T02:34:22Z (freeze attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
 == 04-attack-mix-and-match
@@ -51,6 +58,8 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
 last: REFUSED (mix-and-match attack): Director targets.json is version 2, but snapshot.json lists version 3 (mix-and-match attack refused)
+manifest: report 5 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 5 runs dashboard-v2.img; attacks detected: Director targets.json is version 2, but snapshot.json lists version 3 (mix-and-match attack refused)
 -- after the trial: last: REFUSED (mix-and-match attack): Director targets.json is version 2, but snapshot.json lists version 3 (mix-and-match attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -61,6 +70,8 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
 last: REFUSED (endless data attack): Director timestamp.json is larger than 16384 bytes (endless data attack refused)
+manifest: report 6 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 6 runs dashboard-v2.img; attacks detected: Director timestamp.json is larger than 16384 bytes (endless data attack refused)
 -- after the trial: last: REFUSED (endless data attack): Director timestamp.json is larger than 16384 bytes (endless data attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -71,6 +82,8 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
 last: REFUSED (arbitrary software attack): the Image repository has no signed metadata for dashboard-evil.img (arbitrary software attack refused)
+manifest: report 7 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 7 runs dashboard-v2.img; attacks detected: the Image repository has no signed metadata for dashboard-evil.img (arbitrary software attack refused)
 -- after the trial: last: REFUSED (arbitrary software attack): the Image repository has no signed metadata for dashboard-evil.img (arbitrary software attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -81,6 +94,8 @@ ecu: dash-01 (qnx-x86_64-dashboard)
 installed: dashboard-v2.img (release 2)
 slot: b
 last: REFUSED (arbitrary software attack): dashboard-v3.img does not match its sha256 hash (arbitrary software attack refused)
+manifest: report 8 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 8 runs dashboard-v2.img; attacks detected: dashboard-v3.img does not match its sha256 hash (arbitrary software attack refused)
 -- after the trial: last: REFUSED (arbitrary software attack): dashboard-v3.img does not match its sha256 hash (arbitrary software attack refused)
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -92,6 +107,8 @@ installed: dashboard-v2.img (release 2)
 slot: a
 on trial: dashboard-v3.img
 last: installed dashboard-v3.img, waiting for it to report healthy
+manifest: report 9 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 9 runs dashboard-v2.img; attacks detected: none
 -- after the trial: last: ROLLED BACK: dashboard-v3.img did not report healthy in time; the installed image runs again
 -- current -> slot-b; the service says: dashboard v2 running
 
@@ -103,12 +120,14 @@ installed: dashboard-v2.img (release 2)
 slot: a
 on trial: dashboard-v4.img
 last: installed dashboard-v4.img, waiting for it to report healthy
+manifest: report 10 sent to the Director
+-- the Director checks the car's manifest: signature verified: ECU dash-01 report 10 runs dashboard-v2.img; attacks detected: none
 -- after the trial: last: dashboard-v4.img reported healthy and is now installed
 -- current -> slot-a; the service says: dashboard v4 running
 
 == What the service printed, in order (repeated lines counted)
       1 dashboard v1 running
-      1 dashboard v2 running
+      3 dashboard v2 running
       1 dashboard v2: asked to stop, carrying on
       1 dashboard v2 running
      10 dashboard v3: configuration error, exiting
