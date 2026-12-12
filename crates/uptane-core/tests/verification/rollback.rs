@@ -146,7 +146,7 @@ fn refuses_an_image_older_than_the_installed_one() {
         error,
         Error::ReleaseCounterRollback {
             ecu: ecu(DASH_ECU),
-            installed: 3,
+            floor: 3,
             received: 2,
         }
     );
@@ -172,7 +172,7 @@ fn refuses_an_image_older_than_the_last_assignment() {
     assert!(matches!(
         error,
         Error::ReleaseCounterRollback {
-            installed: 3,
+            floor: 3,
             received: 2,
             ..
         }
@@ -230,7 +230,7 @@ fn the_release_floor_survives_an_empty_director_cycle() {
     assert!(matches!(
         error,
         Error::ReleaseCounterRollback {
-            installed: 3,
+            floor: 3,
             received: 2,
             ..
         }
@@ -275,7 +275,7 @@ fn refuses_to_record_an_older_install() {
     assert!(matches!(
         error,
         Error::ReleaseCounterRollback {
-            installed: 3,
+            floor: 3,
             received: 2,
             ..
         }
@@ -303,7 +303,7 @@ fn a_missing_release_counter_cannot_undercut_an_installed_one() {
     assert!(matches!(
         error,
         Error::ReleaseCounterRollback {
-            installed: 3,
+            floor: 3,
             received: 0,
             ..
         }
@@ -311,7 +311,7 @@ fn a_missing_release_counter_cannot_undercut_an_installed_one() {
 }
 
 #[test]
-fn an_install_recorded_after_a_restart_still_cannot_go_down() {
+fn an_install_the_platform_records_still_cannot_go_down() {
     let (mut server, mut client) = scenario();
     install_dashboard_v3(&mut server, &mut client);
     let v2 = InstalledImage::new("dashboard-v2.img", 28, hashes_of(DASH_V2), 2);
@@ -321,7 +321,7 @@ fn an_install_recorded_after_a_restart_still_cannot_go_down() {
     assert!(matches!(
         error,
         Error::ReleaseCounterRollback {
-            installed: 3,
+            floor: 3,
             received: 2,
             ..
         }
@@ -329,7 +329,7 @@ fn an_install_recorded_after_a_restart_still_cannot_go_down() {
 }
 
 #[test]
-fn an_install_recorded_after_a_restart_raises_the_floor() {
+fn an_install_the_platform_records_raises_the_floor() {
     // The platform confirms dashboard v3 from its own record; a Director
     // that then assigns v2 again is refused as a rollback.
     let (mut server, mut client) = scenario();

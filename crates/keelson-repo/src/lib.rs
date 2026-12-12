@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use ed25519_dalek::{Signer, SigningKey};
@@ -148,6 +148,8 @@ impl RoleKeys {
                         .ok_or_else(|| {
                             io::Error::new(io::ErrorKind::InvalidData, path.display().to_string())
                         })?;
+                    // Seeds written before they were made private get the same mode.
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
                     Ok(Key::from_seed(seed))
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {

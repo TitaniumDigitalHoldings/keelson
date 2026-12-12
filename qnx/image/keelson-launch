@@ -7,16 +7,23 @@
 # or after two seconds when the image exits by itself, so a broken image
 # cannot spin (DECISIONS D25).
 
+# The agent signals this one process, found through this file.
+echo $$ > /data/dashboard/launcher.pid
+# Job control puts each image in a process group of its own, so stopping an
+# image also stops every process it started.
+set -m
+
 child=
 killer=
 
-# Stop the running image: SIGTERM, then SIGKILL two seconds later in case it
-# ignores or handles SIGTERM. The image is waited for in the main loop.
+# Stop the running image's process group: SIGTERM, then SIGKILL two seconds
+# later in case it ignores or handles SIGTERM. A stop already under way is
+# left alone. The image is waited for in the main loop.
 stop_image() {
     restart=now
-    if [ -n "$child" ]; then
-        kill -s TERM "$child" 2>/dev/null
-        (sleep 2; kill -s KILL "$child" 2>/dev/null) &
+    if [ -n "$child" ] && [ -z "$killer" ]; then
+        kill -s TERM -- "-$child" 2>/dev/null
+        (sleep 2; kill -s KILL -- "-$child" 2>/dev/null) &
         killer=$!
     fi
 }
@@ -27,12 +34,11 @@ while :; do
     slot=$(readlink /data/keelson/current)
     KEELSON_SLOT=$slot "/data/keelson/$slot" &
     child=$!
-    # A trapped SIGHUP ends this wait early; the second wait collects the
-    # image once stop_image has ended it.
-    wait "$child"
-    wait "$child" 2>/dev/null
-    # The image is gone: cancel a pending SIGKILL before its process ID can
-    # belong to anything else.
+    # A trapped SIGHUP ends a wait early, so wait until the image is gone.
+    while kill -s 0 "$child" 2>/dev/null; do
+        wait "$child"
+    done
+    # Cancel a pending SIGKILL before the group's ID can belong to anything else.
     if [ -n "$killer" ]; then
         kill "$killer" 2>/dev/null
         killer=

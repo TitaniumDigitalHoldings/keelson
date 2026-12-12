@@ -32,6 +32,9 @@ pub struct Config {
     pub timeout: Duration,
     /// How long a newly installed image has to report itself healthy.
     pub trial: Duration,
+    /// Where the service's launcher writes its process ID, so a restart
+    /// signals that one process (DECISIONS D25).
+    pub launcher_pid_file: PathBuf,
 }
 
 /// A configuration file that is not valid.
@@ -100,6 +103,7 @@ impl Config {
             state_dir: text("state_dir")?.into(),
             timeout: seconds("timeout_seconds")?,
             trial: seconds("trial_seconds")?,
+            launcher_pid_file: text("launcher_pid_file")?.into(),
         })
     }
 }
@@ -120,7 +124,8 @@ pub(crate) mod tests {
             "image_root": "/etc/keelson/image-root.json",
             "state_dir": "/data/keelson",
             "timeout_seconds": 10,
-            "trial_seconds": 15
+            "trial_seconds": 15,
+            "launcher_pid_file": "/data/dashboard/launcher.pid"
         })
     }
 

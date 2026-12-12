@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
-use keelson_repo::{director_target, image_target, Key, Repository, RoleKeys};
+use keelson_repo::{director_target, hex, image_target, Key, Repository, RoleKeys};
 use serde_json::json;
 use updater::{Config, Event, Services, Slot, Updater};
 use uptane_core::{Attack, UtcTime};
@@ -136,7 +136,7 @@ impl Car {
             "active": "a",
             "installed": {"filename": "dashboard-v1.img", "length": V1.len(),
                           "hashes": keelson_repo::hashes(V1), "release_counter": 1},
-            "trial": null, "failed": [], "trusted_time": 0, "last_event": "factory",
+            "trial": null, "trial_windows": 0, "failed": [], "trusted_time": 0, "last_event": "factory",
         });
         fs::write(state_dir.join("state.json"), state.to_string()).unwrap();
 
@@ -152,6 +152,7 @@ impl Car {
                 "image_root": state_dir.join("image-root.json"),
                 "state_dir": state_dir,
                 "timeout_seconds": 5, "trial_seconds": 20,
+                "launcher_pid_file": state_dir.join("launcher.pid"),
             })
             .to_string()
             .as_bytes(),
@@ -483,4 +484,59 @@ fn an_unreachable_server_is_not_called_an_attack() {
     let event = updater.check(now()).unwrap();
     assert!(matches!(event, Event::Unreachable(_)), "{event}");
     assert!(updater.status().contains("could not reach"));
+}
+
+#[test]
+fn saved_state_cannot_bring_in_keys_the_provisioned_roots_never_signed() {
+    // Whoever can write the agent's state directory plants a trusted.json
+    // whose Director Root 2 comes from keys of their own.
+    let car = Car::new("planted");
+    car.updater().check(now()).unwrap();
+    let mut planted = Repository::new(keys(90), EXPIRES).unwrap();
+    planted.publish(json!({})).unwrap();
+    let mut trusted: serde_json::Value =
+        serde_json::from_slice(&fs::read(car.state_dir.join("trusted.json")).unwrap()).unwrap();
+    trusted["director"]["2.root.json"] = json!(hex(planted.root()));
+    fs::write(car.state_dir.join("trusted.json"), trusted.to_string()).unwrap();
+
+    let refused = Updater::open(car.config.clone(), car.restarts.clone());
+    assert!(refused.is_err(), "the planted Root was accepted");
+}
+
+#[test]
+fn a_service_started_before_the_link_was_fixed_is_restarted() {
+    let mut car = Car::new("stale-start");
+    car.assign("dashboard-v2.img", V2, 2);
+    car.updater().check(now()).unwrap();
+    let current = car.state_dir.join("current");
+    fs::remove_file(&current).unwrap();
+    std::os::unix::fs::symlink("slot-a", &current).unwrap();
+    let restarts_before = car.restarts();
+
+    // Opening fixes the link; the service may already run the old image, so
+    // the first tick restarts it.
+    let mut updater = car.updater();
+    assert_eq!(car.restarts(), restarts_before);
+    updater.tick(Instant::now()).unwrap();
+    assert_eq!(car.restarts(), restarts_before + 1);
+}
+
+#[test]
+fn restarts_during_a_trial_cannot_postpone_its_end_forever() {
+    let mut car = Car::new("restart-loop");
+    car.assign("dashboard-v3.img", V3, 3);
+    car.updater().check(now()).unwrap();
+    // The agent restarts 19 seconds into every window.
+    for _ in 0..3 {
+        let mut updater = car.updater();
+        let started = start_trial(&mut updater);
+        assert!(updater
+            .tick(started + Duration::from_secs(19))
+            .unwrap()
+            .is_none());
+    }
+    let mut updater = car.updater();
+    let event = updater.tick(Instant::now()).unwrap();
+    assert!(matches!(event, Some(Event::RolledBack(_))), "{event:?}");
+    assert_eq!(car.running(), V1);
 }

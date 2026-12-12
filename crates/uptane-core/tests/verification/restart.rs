@@ -7,12 +7,22 @@ use serde_json::{json, Value};
 use uptane_core::{Attack, Client, Error, SavedState};
 
 use crate::kit::{
-    client_for, director_target, image_target, now, refused, scenario, sign, vehicle, Key,
-    DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
+    client_for, director_target, image_target, now, refused, scenario, sign, vehicle, Key, Repo,
+    Server, DASH_ECU, DASH_HW, DASH_V2, DASH_V3,
 };
 
-fn restarted(client: &Client) -> Client {
-    Client::restore(&client.saved_state(), vehicle()).unwrap()
+/// Restores `saved` against the Root files the vehicle was provisioned with.
+fn restore(server: &Server, saved: &SavedState) -> Result<Client, Error> {
+    Client::restore(
+        &server.director.initial_root(),
+        &server.image.initial_root(),
+        saved,
+        vehicle(),
+    )
+}
+
+fn restarted(server: &Server, client: &Client) -> Client {
+    restore(server, &client.saved_state()).unwrap()
 }
 
 #[test]
@@ -28,7 +38,7 @@ fn keys_rotated_out_stay_out_after_a_restart() {
         .director
         .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}));
     client.update(&mut server, now()).unwrap();
-    let mut client = restarted(&client);
+    let mut client = restarted(&server, &client);
 
     // Whoever kept the old timestamp key signs a Timestamp with it and hides Root 2.
     server.director.files.remove("2.root.json");
@@ -51,7 +61,7 @@ fn older_metadata_is_still_refused_after_a_restart() {
         .director
         .publish(json!({"dashboard-v2.img": director_target(DASH_V2, DASH_ECU, DASH_HW, 2)}));
     client.update(&mut server, now()).unwrap();
-    let mut client = restarted(&client);
+    let mut client = restarted(&server, &client);
 
     server.director = factory;
     let error = refused(client.update(&mut server, now()));
@@ -69,7 +79,7 @@ fn the_release_floor_survives_a_restart() {
         .director
         .publish(json!({"dashboard-v3.img": director_target(DASH_V3, DASH_ECU, DASH_HW, 3)}));
     client.update(&mut server, now()).unwrap();
-    let mut client = restarted(&client);
+    let mut client = restarted(&server, &client);
 
     server
         .director
@@ -89,12 +99,30 @@ fn a_saved_file_signed_by_another_key_is_refused() {
     let file: Value = serde_json::from_slice(&saved.director["timestamp.json"]).unwrap();
     let forged = sign(&file["signed"], &[&Key::new(99)]);
     saved.director.insert("timestamp.json".to_owned(), forged);
-    let error = Client::restore(&saved, vehicle()).unwrap_err();
+    let error = restore(&server, &saved).unwrap_err();
     assert!(matches!(error, Error::Threshold { .. }), "{error}");
 }
 
 #[test]
-fn nothing_saved_is_not_a_state() {
-    let error = Client::restore(&SavedState::default(), vehicle()).unwrap_err();
-    assert!(matches!(error, Error::Missing { .. }), "{error}");
+fn a_saved_root_that_does_not_chain_to_the_provisioned_one_is_refused() {
+    // Whoever can write the saved state, but holds no Root key, plants a Root
+    // of their own as version 2.
+    let (mut server, mut client) = scenario();
+    client.update(&mut server, now()).unwrap();
+    let mut saved = client.saved_state();
+    let mut planted = Repo::new(90);
+    let key = planted.root_keys[0].clone();
+    planted.publish_root(&[&key]);
+    saved
+        .director
+        .insert("2.root.json".to_owned(), planted.file("2.root.json"));
+    let error = restore(&server, &saved).unwrap_err();
+    assert!(matches!(error, Error::Threshold { .. }), "{error}");
+}
+
+#[test]
+fn nothing_saved_means_the_provisioned_roots() {
+    let (mut server, _) = scenario();
+    let mut client = restore(&server, &SavedState::default()).unwrap();
+    assert!(client.update(&mut server, now()).is_ok());
 }

@@ -161,12 +161,14 @@ pub enum Error {
         /// The image filename.
         filename: String,
     },
-    /// An image's release counter is lower than the installed image's.
+    /// An image's release counter is below the ECU's floor.
     ReleaseCounterRollback {
         /// The ECU.
         ecu: EcuSerial,
-        /// The installed image's release counter.
-        installed: u64,
+        /// The lowest release counter the ECU may accept: the higher of its
+        /// installed image's and the highest that passed full verification
+        /// (DECISIONS D9).
+        floor: u64,
         /// The new image's release counter.
         received: u64,
     },
@@ -299,11 +301,11 @@ impl Error {
             }
             Self::ReleaseCounterRollback {
                 ecu,
-                installed,
+                floor,
                 received,
             } => write!(
                 f,
-                "image for ECU {ecu} has release counter {received}, lower than installed {installed}"
+                "image for ECU {ecu} has release counter {received}, below the {floor} this ECU has already reached"
             ),
             Self::VehicleMismatch { expected } => write!(
                 f,

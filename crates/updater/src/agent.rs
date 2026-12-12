@@ -29,17 +29,19 @@ pub trait Services {
     fn restart(&mut self) -> io::Result<()>;
 }
 
-/// The service's own account. Restarting sends SIGHUP to every process of
-/// that account, as that account: the service's launcher, which SLM keeps
-/// running, stops the image it runs and starts the one `current` points at
-/// (DECISIONS D25). The agent never needs root for this, and can signal no
-/// other account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The service's own account. Restarting sends SIGHUP, as that account, to
+/// the one process whose ID the service's launcher wrote in `pid_file`: the
+/// launcher, which SLM keeps running, then stops the image it runs and
+/// starts the one `current` points at (DECISIONS D25). The agent never needs
+/// root for this, and as that account it can signal no other account.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceAccount {
     /// The service's user ID (a C `int`, as QNX's `uid_t` is signed).
     pub uid: i32,
     /// The service's group ID.
     pub gid: i32,
+    /// Where the launcher writes its process ID.
+    pub pid_file: PathBuf,
 }
 
 impl Services for ServiceAccount {
@@ -49,10 +51,13 @@ impl Services for ServiceAccount {
         let out_of_range = |_| io::Error::new(io::ErrorKind::InvalidInput, "negative account ID");
         let uid = self.uid.try_into().map_err(out_of_range)?;
         let gid = self.gid.try_into().map_err(out_of_range)?;
-        // `kill -1` reaches every process this account may signal, which on
-        // QNX includes the sending shell itself, so the shell ignores SIGHUP.
+        // The path is an argument, never part of the command text, and the file
+        // must hold one process ID: never "-1" or a group, whoever wrote it.
+        let script =
+            r#"pid=$(cat "$1") && case $pid in ""|*[!0-9]*) exit 2 ;; esac && kill -s HUP "$pid""#;
         let status = Command::new("/bin/sh")
-            .args(["-c", "trap '' HUP; kill -s HUP -- -1"])
+            .args(["-c", script, "keelson-restart"])
+            .arg(&self.pid_file)
             .uid(uid)
             .gid(gid)
             .status()?;
@@ -166,14 +171,23 @@ pub struct Updater<S: Services> {
     services: S,
     /// When the running trial ends, on the monotonic clock. Set by the first
     /// tick after the switch, so download time never counts against the
-    /// image, and set afresh after a restart.
+    /// image, and set afresh after a restart, at most `MAX_TRIAL_WINDOWS`
+    /// times for one trial.
     trial_ends: Option<Instant>,
+    /// Set when opening the agent had to move `current`: the service may
+    /// already have started from the old link, so the first tick restarts it.
+    restart_pending: bool,
 }
+
+/// How many trial windows one image gets before it is rolled back, however
+/// often the agent or the vehicle restarts during them.
+const MAX_TRIAL_WINDOWS: u32 = 3;
 
 impl<S: Services> Updater<S> {
     /// Opens the agent: the state the factory or the last run left, the
-    /// verified metadata saved by the last run or else the factory Root
-    /// files, and `current` brought into line with the state.
+    /// provisioned Root files, the verified metadata saved by the last run
+    /// checked against them (DECISIONS D26), and `current` brought into line
+    /// with the state.
     ///
     /// # Errors
     ///
@@ -186,24 +200,21 @@ impl<S: Services> Updater<S> {
         let patterns: Vec<&str> = config.image_patterns.iter().map(String::as_str).collect();
         vehicle.allow_images(&config.ecu, &patterns);
 
-        let provisioning = |e: Error| AgentError::Provisioning(e.to_string());
-        let client = match state::load_trusted(&config.state_dir.join("trusted.json"))? {
-            Some(saved) => Client::restore(&saved, vehicle).map_err(provisioning)?,
-            None => {
-                let read = |path: &PathBuf| {
-                    std::fs::read(path)
-                        .map_err(|e| AgentError::Provisioning(format!("{}: {e}", path.display())))
-                };
-                let director_root = read(&config.director_root)?;
-                let image_root = read(&config.image_root)?;
-                Client::new(&director_root, &image_root, vehicle).map_err(provisioning)?
-            }
+        let read = |path: &PathBuf| {
+            std::fs::read(path)
+                .map_err(|e| AgentError::Provisioning(format!("{}: {e}", path.display())))
         };
+        let director_root = read(&config.director_root)?;
+        let image_root = read(&config.image_root)?;
+        let saved =
+            state::load_trusted(&config.state_dir.join("trusted.json"))?.unwrap_or_default();
+        let client = Client::restore(&director_root, &image_root, &saved, vehicle)
+            .map_err(|e| AgentError::Provisioning(e.to_string()))?;
         let endpoint = |url: &str| {
             Endpoint::parse(url, config.timeout)
                 .map_err(|e| AgentError::Provisioning(e.to_string()))
         };
-        let updater = Self {
+        let mut updater = Self {
             director: endpoint(&config.director_url)?,
             image: endpoint(&config.image_url)?,
             slots: Slots::new(&config.state_dir),
@@ -212,9 +223,9 @@ impl<S: Services> Updater<S> {
             config,
             services,
             trial_ends: None,
+            restart_pending: false,
         };
-        // The service starts after the agent, so it will run what the link says.
-        updater.align_link()?;
+        updater.restart_pending = updater.align_link()?;
         Ok(updater)
     }
 
@@ -286,6 +297,7 @@ impl<S: Services> Updater<S> {
             Ok(()) => {
                 self.state.trial = None;
                 self.state.installed = Some(trial.clone());
+                self.state.trial_windows = 0;
                 self.trial_ends = None;
                 Event::Confirmed(trial.filename)
             }
@@ -297,41 +309,35 @@ impl<S: Services> Updater<S> {
 
     /// Call about once a second with the monotonic time. It points `current`
     /// back where the state says if they differ, starts the window of a new
-    /// trial, and ends a trial whose window has passed by switching back to
-    /// the installed image.
+    /// trial, and ends a trial whose window has passed, or that has had
+    /// `MAX_TRIAL_WINDOWS` windows, by switching back to the installed image.
     ///
     /// # Errors
     ///
     /// [`AgentError::Io`] if the state or the link cannot be written; the
     /// next tick tries again.
     pub fn tick(&mut self, now: Instant) -> Result<Option<Event>, AgentError> {
-        if self.align_link()? {
+        let moved = self.align_link()?;
+        if moved || std::mem::take(&mut self.restart_pending) {
             self.restart_service()?;
         }
-        let Some(trial) = &self.state.trial else {
+        if self.state.trial.is_none() {
             self.trial_ends = None;
             return Ok(None);
-        };
-        match self.trial_ends {
-            None => {
-                self.trial_ends = now.checked_add(self.config.trial);
-                return Ok(None);
-            }
-            Some(end) if now < end => return Ok(None),
-            Some(_) => {}
         }
-        let event = Event::RolledBack(trial.filename.clone());
-        let mut next = self.state.clone();
-        next.failed.push(trial.digest());
-        next.trial = None;
-        next.active = self.state.active.other();
-        next.last_event = printable(&event.to_string());
-        self.save_state(&next)?;
-        self.state = next;
-        self.trial_ends = None;
-        self.slots.activate(self.state.active)?;
-        self.restart_service()?;
-        Ok(Some(event))
+        match self.trial_ends {
+            None if self.state.trial_windows < MAX_TRIAL_WINDOWS => {
+                // Counted before it starts, so a restart cannot skip it.
+                let mut next = self.state.clone();
+                next.trial_windows = next.trial_windows.saturating_add(1);
+                self.save_state(&next)?;
+                self.state = next;
+                self.trial_ends = now.checked_add(self.config.trial);
+                Ok(None)
+            }
+            Some(end) if now < end => Ok(None),
+            _ => self.roll_back().map(Some),
+        }
     }
 
     /// A plain-text status for people and tools. Every value that came from
@@ -395,8 +401,30 @@ impl<S: Services> Updater<S> {
         let name = image.filename.clone();
         self.state.active = free;
         self.state.trial = Some(image);
+        self.state.trial_windows = 0;
         self.trial_ends = None;
         Ok(Event::Installed(name))
+    }
+
+    /// Ends the trial: saves the state with the installed image's slot as
+    /// active and the trial image remembered as failed, then switches
+    /// `current` back and restarts the service.
+    fn roll_back(&mut self) -> Result<Event, AgentError> {
+        let mut next = self.state.clone();
+        let Some(trial) = next.trial.take() else {
+            return Ok(Event::HealthIgnored("no image is on trial".to_owned()));
+        };
+        let event = Event::RolledBack(trial.filename.clone());
+        next.failed.push(trial.digest());
+        next.active = next.active.other();
+        next.trial_windows = 0;
+        next.last_event = printable(&event.to_string());
+        self.save_state(&next)?;
+        self.state = next;
+        self.trial_ends = None;
+        self.slots.activate(self.state.active)?;
+        self.restart_service()?;
+        Ok(event)
     }
 
     /// Points `current` at the slot the state names, if it points elsewhere.
@@ -447,10 +475,17 @@ impl<S: Services> Updater<S> {
     }
 }
 
-/// `text` with every control character replaced by `?`.
+/// `text` with everything but printable ASCII replaced by `?`: no control
+/// characters, line separators or direction overrides from outside.
 fn printable(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| {
+            if c == ' ' || c.is_ascii_graphic() {
+                c
+            } else {
+                '?'
+            }
+        })
         .collect()
 }
 
@@ -493,5 +528,6 @@ mod tests {
     #[test]
     fn control_characters_cannot_add_lines_to_the_status() {
         assert_eq!(printable("a\nslot: b\r\x1b[2J"), "a?slot: b??[2J");
+        assert_eq!(printable("x\u{2028}y\u{202e}z"), "x?y?z");
     }
 }

@@ -119,18 +119,30 @@ impl Client {
         self
     }
 
-    /// Restores a client from what [`Client::saved_state`] returned before a
-    /// restart, for the vehicle as the platform knows it now.
+    /// Restores a client from the Root files provisioned in the vehicle (as for
+    /// [`Client::new`]) and what [`Client::saved_state`] returned before a
+    /// restart, for the vehicle as the platform knows it now. Every saved Root
+    /// must chain back to the provisioned one through the rotation checks of an
+    /// update, so saved state alone cannot bring in new keys.
     ///
     /// # Errors
     ///
-    /// Fails if a saved Root is missing or not signed by a threshold of its
-    /// own root keys, or another saved file is malformed or not signed by a
-    /// threshold of the keys its Root lists for its role.
-    pub fn restore(saved: &SavedState, vehicle: Vehicle) -> Result<Self, Error> {
+    /// Fails if a provisioned Root is invalid, a saved Root breaks the chain,
+    /// or another saved file is malformed or not signed by a threshold of the
+    /// keys its Root lists for its role.
+    pub fn restore(
+        director_root: &[u8],
+        image_root: &[u8],
+        saved: &SavedState,
+        vehicle: Vehicle,
+    ) -> Result<Self, Error> {
         Ok(Self {
-            director: TrustedRepository::restore(RepositoryKind::Director, &saved.director)?,
-            image: TrustedRepository::restore(RepositoryKind::Image, &saved.image)?,
+            director: TrustedRepository::restore(
+                RepositoryKind::Director,
+                director_root,
+                &saved.director,
+            )?,
+            image: TrustedRepository::restore(RepositoryKind::Image, image_root, &saved.image)?,
             vehicle,
             limits: Limits::default(),
             release_floors: saved.release_floors.clone(),
@@ -188,7 +200,7 @@ impl Client {
             if image.release_counter() < current.release_counter() {
                 return Err(Error::ReleaseCounterRollback {
                     ecu: ecu.clone(),
-                    installed: current.release_counter(),
+                    floor: current.release_counter(),
                     received: image.release_counter(),
                 });
             }
@@ -299,7 +311,7 @@ impl Client {
         if received < floor {
             Err(Error::ReleaseCounterRollback {
                 ecu: assignment.ecu.clone(),
-                installed: floor,
+                floor,
                 received,
             })
         } else {

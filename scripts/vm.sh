@@ -16,6 +16,10 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 vm_dir=$repo/qnx/vm
 vm_ip=${VM_IP:-192.168.122.20}
 vm_ram=${VM_RAM:-2G}
+# Security policy mode and file for mkqnximage (--secpol, --policy). "develop" runs QNX's
+# secpolgenerate, which records what each security type does.
+vm_secpol=${VM_SECPOL:-no}
+vm_policy=${VM_POLICY:-none}
 key=${VM_KEY:-$HOME/.ssh/qnx_vm_ed25519}
 ssh_opts=(-i "$key" -o UserKnownHostsFile="$vm_dir/known_hosts" -o StrictHostKeyChecking=accept-new
           -o ConnectTimeout=10 -o LogLevel=ERROR)
@@ -28,6 +32,8 @@ image_options=(
     --data-size=1024
     --valgrind=yes
     --slm=yes
+    --secpol="$vm_secpol"
+    --policy="$vm_policy"
     --extra-dirs=../image
 )
 

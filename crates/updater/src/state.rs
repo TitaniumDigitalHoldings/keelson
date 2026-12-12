@@ -139,6 +139,9 @@ pub struct State {
     pub installed: Option<Image>,
     /// An image switched in and not yet confirmed, if any.
     pub trial: Option<Image>,
+    /// How many trial windows the image on trial has started, across
+    /// restarts; the agent rolls back rather than start too many.
+    pub trial_windows: u32,
     /// Digests of images that failed their trial; never installed again.
     pub failed: Vec<String>,
     /// The latest time the updater has trusted, in Unix seconds. The clock
@@ -203,6 +206,7 @@ impl State {
             "active": self.active.to_string(),
             "installed": self.installed.as_ref().map(Image::to_json),
             "trial": self.trial.as_ref().map(Image::to_json),
+            "trial_windows": self.trial_windows,
             "failed": self.failed,
             "trusted_time": self.trusted_time,
             "last_event": self.last_event,
@@ -218,6 +222,7 @@ impl State {
             active: Slot::parse(value.get("active")?.as_str()?)?,
             installed: optional_image(value.get("installed"))?,
             trial: optional_image(value.get("trial"))?,
+            trial_windows: u32::try_from(value.get("trial_windows")?.as_u64()?).ok()?,
             failed: value
                 .get("failed")?
                 .as_array()?
@@ -336,6 +341,7 @@ mod tests {
             active: Slot::B,
             installed: Some(image("dashboard-v2.img", 2)),
             trial: Some(image("dashboard-v3.img", 3)),
+            trial_windows: 2,
             failed: vec!["sha256:00".to_owned()],
             trusted_time: 1_796_999_000,
             last_event: "installed dashboard-v3.img".to_owned(),

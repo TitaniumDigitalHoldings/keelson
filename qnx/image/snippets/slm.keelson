@@ -5,6 +5,8 @@
     <SLM:args>-u 61 -g 61 -s 62:62</SLM:args>
     <SLM:stderr>/data/keelsond.log</SLM:stderr>
     <SLM:waitfor wait="pathname">/dev/ota</SLM:waitfor>
+    <SLM:repair>restart</SLM:repair>
+    SLMTYPE_P(keelsond_t)
   </SLM:component>
 
   <SLM:component name="dashboard">
@@ -13,4 +15,5 @@
     <SLM:user>62:62</SLM:user>
     <SLM:stdout iomode="a">/data/dashboard/dashboard.log</SLM:stdout>
     <SLM:repair backoff="2">restart</SLM:repair>
+    SLMTYPE_P(dashboard_t)
   </SLM:component>

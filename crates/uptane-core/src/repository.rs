@@ -137,6 +137,9 @@ pub(crate) struct TrustedRepository {
     snapshot: Option<Verified<Snapshot>>,
     targets: Option<Verified<Targets>>,
     delegated: BTreeMap<String, Verified<Targets>>,
+    /// Every Root accepted after the provisioned one, in order, to save so a
+    /// restart can check the chain again (DECISIONS D26).
+    rotations: Vec<(u64, Vec<u8>)>,
 }
 
 impl TrustedRepository {
@@ -166,6 +169,7 @@ impl TrustedRepository {
             snapshot: None,
             targets: None,
             delegated: BTreeMap::new(),
+            rotations: Vec::new(),
         })
     }
 
@@ -235,16 +239,7 @@ impl TrustedRepository {
     ) -> Result<(), Error> {
         let mut rotations: u64 = 0;
         loop {
-            let current = &self.root.value;
-            let next_version =
-                current
-                    .common
-                    .version
-                    .checked_add(1)
-                    .ok_or_else(|| Error::Malformed {
-                        file: self.label(&MetadataFile::Root(current.common.version)),
-                        reason: "has the largest possible version".to_owned(),
-                    })?;
+            let next_version = self.next_root_version()?;
             let request = MetadataFile::Root(next_version);
             let file = self.label(&request);
             let bytes = match fetch(fetcher, self.kind, &request, &file, limits.root_bytes) {
@@ -258,49 +253,7 @@ impl TrustedRepository {
                 });
             }
             rotations = rotations.saturating_add(1);
-            let envelope = Envelope::parse(&bytes, &file)?;
-            let new_root = Root::parse(&envelope, &file)?;
-            // Step 2.3: signed by a threshold of the old Root's root keys and of its own.
-            check_threshold(
-                &file,
-                &envelope.canonical,
-                &envelope.signatures,
-                &current.root,
-                &current.keys,
-            )?;
-            check_threshold(
-                &file,
-                &envelope.canonical,
-                &envelope.signatures,
-                &new_root.root,
-                &new_root.keys,
-            )?;
-            // Step 2.4: exactly the next version.
-            if new_root.common.version != next_version {
-                return Err(Error::RootVersion {
-                    file,
-                    expected: next_version,
-                    received: new_root.common.version,
-                });
-            }
-            // Step 4, applied at each version so it also holds when the
-            // rotation limit stops the loop part way: after a Timestamp or
-            // Snapshot key rotation, forget the old files so a fast-forward
-            // attack can be recovered from.
-            let rotated = |old: &RoleKeys, new: &RoleKeys| {
-                old.key_set(&current.keys) != new.key_set(&new_root.keys)
-                    || old.threshold != new.threshold
-            };
-            if rotated(&current.timestamp, &new_root.timestamp)
-                || rotated(&current.snapshot, &new_root.snapshot)
-            {
-                self.timestamp = None;
-                self.snapshot = None;
-            }
-            self.root = Verified {
-                raw: bytes,
-                value: new_root,
-            };
+            self.rotate_root(bytes, next_version, &file)?;
         }
         // Step 3: freeze attack check.
         let root = &self.root.value;
@@ -309,6 +262,65 @@ impl TrustedRepository {
             &root.common,
             now,
         )
+    }
+
+    /// The version the next Root must have.
+    fn next_root_version(&self) -> Result<u64, Error> {
+        let version = self.root.value.common.version;
+        version.checked_add(1).ok_or_else(|| Error::Malformed {
+            file: self.label(&MetadataFile::Root(version)),
+            reason: "has the largest possible version".to_owned(),
+        })
+    }
+
+    /// 5.4.4.3 steps 2.3, 2.4 and 4 for one new Root, `next_version`.
+    fn rotate_root(&mut self, bytes: Vec<u8>, next_version: u64, file: &str) -> Result<(), Error> {
+        let current = &self.root.value;
+        let envelope = Envelope::parse(&bytes, file)?;
+        let new_root = Root::parse(&envelope, file)?;
+        // Step 2.3: signed by a threshold of the old Root's root keys and of its own.
+        check_threshold(
+            file,
+            &envelope.canonical,
+            &envelope.signatures,
+            &current.root,
+            &current.keys,
+        )?;
+        check_threshold(
+            file,
+            &envelope.canonical,
+            &envelope.signatures,
+            &new_root.root,
+            &new_root.keys,
+        )?;
+        // Step 2.4: exactly the next version.
+        if new_root.common.version != next_version {
+            return Err(Error::RootVersion {
+                file: file.to_owned(),
+                expected: next_version,
+                received: new_root.common.version,
+            });
+        }
+        // Step 4, applied at each version so it also holds when the rotation
+        // limit stops the loop part way: after a Timestamp or Snapshot key
+        // rotation, forget the old files so a fast-forward attack can be
+        // recovered from.
+        let rotated = |old: &RoleKeys, new: &RoleKeys| {
+            old.key_set(&current.keys) != new.key_set(&new_root.keys)
+                || old.threshold != new.threshold
+        };
+        if rotated(&current.timestamp, &new_root.timestamp)
+            || rotated(&current.snapshot, &new_root.snapshot)
+        {
+            self.timestamp = None;
+            self.snapshot = None;
+        }
+        self.rotations.push((next_version, bytes.clone()));
+        self.root = Verified {
+            raw: bytes,
+            value: new_root,
+        };
+        Ok(())
     }
 
     /// 5.4.4.4: Timestamp.
@@ -484,19 +496,23 @@ impl TrustedRepository {
         fetch_required(fetcher, self.kind, request, &file, limit)
     }
 
-    /// The verified files to keep across restarts (DECISIONS D26): the
-    /// latest Root, Timestamp, Snapshot and top-level Targets. Delegated
-    /// Targets are left out: the Snapshot lists their versions, so they
-    /// cannot be rolled back, and they are fetched again when needed.
+    /// The verified files to keep across restarts (DECISIONS D26): every
+    /// Root accepted after the provisioned one, as `N.root.json`, and the
+    /// latest Timestamp, Snapshot and top-level Targets. Delegated Targets
+    /// are left out: the Snapshot lists their versions, so they cannot be
+    /// rolled back, and they are fetched again when needed.
     pub(crate) fn saved_files(&self) -> BTreeMap<String, Vec<u8>> {
-        let mut files = BTreeMap::new();
-        files.insert(SAVED_ROOT.to_owned(), self.root.raw.clone());
-        let optional = [
+        let mut files: BTreeMap<String, Vec<u8>> = self
+            .rotations
+            .iter()
+            .map(|(version, raw)| (MetadataFile::Root(*version).file_name(), raw.clone()))
+            .collect();
+        let latest = [
             ("timestamp.json", self.timestamp.as_ref().map(|t| &t.raw)),
             ("snapshot.json", self.snapshot.as_ref().map(|s| &s.raw)),
             ("targets.json", self.targets.as_ref().map(|t| &t.raw)),
         ];
-        for (name, raw) in optional {
+        for (name, raw) in latest {
             if let Some(raw) = raw {
                 files.insert(name.to_owned(), raw.clone());
             }
@@ -504,20 +520,28 @@ impl TrustedRepository {
         files
     }
 
-    /// Restores a repository from [`TrustedRepository::saved_files`]. The
-    /// Root must be signed by a threshold of its own keys, and every other
-    /// file by a threshold of the keys that Root lists for its role, as when
-    /// it was first verified. Expiry is not checked here: the next refresh
-    /// checks every file again, and an expired file still stops versions
-    /// from going backwards.
+    /// Restores a repository from the provisioned Root and
+    /// [`TrustedRepository::saved_files`]. The saved Roots are applied in
+    /// order with every rotation check of an update, so the chain must lead
+    /// back to the provisioned Root: a saved file cannot bring in keys the
+    /// Root keys never signed. Each other file must be signed by a threshold
+    /// of the keys the resulting Root lists for its role. Expiry is not
+    /// checked here: the next refresh checks every file again, and an expired
+    /// file still stops versions from going backwards.
     pub(crate) fn restore(
         kind: RepositoryKind,
+        provisioned_root: &[u8],
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, Error> {
-        let root = files.get(SAVED_ROOT).ok_or_else(|| Error::Missing {
-            file: format!("{kind} saved {SAVED_ROOT}"),
-        })?;
-        let mut repository = Self::new(kind, root)?;
+        let mut repository = Self::new(kind, provisioned_root)?;
+        loop {
+            let version = repository.next_root_version()?;
+            let name = MetadataFile::Root(version).file_name();
+            let Some(bytes) = files.get(&name) else {
+                break;
+            };
+            repository.rotate_root(bytes.clone(), version, &format!("{kind} saved {name}"))?;
+        }
         let trusted = repository.root.value.clone();
         repository.timestamp = restore_file(
             kind,
@@ -550,9 +574,6 @@ impl TrustedRepository {
         format!("{} {}", self.kind, file.file_name())
     }
 }
-
-/// The name a repository's latest trusted Root is saved under.
-const SAVED_ROOT: &str = "root.json";
 
 /// Restores one saved file, if it was saved, after checking its signatures.
 fn restore_file<T>(

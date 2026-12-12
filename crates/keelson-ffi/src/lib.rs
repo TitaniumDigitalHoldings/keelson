@@ -44,11 +44,7 @@ pub unsafe extern "C" fn keelson_open(
     }
     // SAFETY: checked non-null above; the caller guarantees NUL termination.
     let path = unsafe { CStr::from_ptr(config_path) };
-    let service = ServiceAccount {
-        uid: service_uid,
-        gid: service_gid,
-    };
-    match open(path, service) {
+    match open(path, service_uid, service_gid) {
         Ok(updater) => Box::into_raw(Box::new(Keelson { updater })),
         Err(reason) => {
             // SAFETY: as above.
@@ -58,12 +54,17 @@ pub unsafe extern "C" fn keelson_open(
     }
 }
 
-fn open(path: &CStr, service: ServiceAccount) -> Result<Updater<ServiceAccount>, String> {
+fn open(path: &CStr, uid: c_int, gid: c_int) -> Result<Updater<ServiceAccount>, String> {
     let path = path
         .to_str()
         .map_err(|_| "configuration path is not UTF-8".to_owned())?;
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let config = Config::parse(&bytes).map_err(|e| e.to_string())?;
+    let service = ServiceAccount {
+        uid,
+        gid,
+        pid_file: config.launcher_pid_file.clone(),
+    };
     Updater::open(config, service).map_err(|e| e.to_string())
 }
 

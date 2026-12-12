@@ -250,6 +250,7 @@ fn provision(
         "state_dir": state_dir,
         "timeout_seconds": 10,
         "trial_seconds": 20,
+        "launcher_pid_file": "/data/dashboard/launcher.pid",
     });
     let installed = json!({
         "filename": "dashboard-v1.img",
@@ -261,6 +262,7 @@ fn provision(
         "active": "a",
         "installed": installed,
         "trial": null,
+        "trial_windows": 0,
         "failed": [],
         "trusted_time": now,
         "last_event": "factory install: dashboard-v1.img",
