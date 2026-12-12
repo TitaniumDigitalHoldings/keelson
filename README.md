@@ -2,7 +2,7 @@
 
 > Draft, 2026-12-11. The owner reads the voice of this README before the repository goes public.
 
-A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard, in Rust; installs an approved image into the free slot of an A/B pair; and rolls back on its own if the new software does not prove itself healthy. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy.
+A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard, in Rust; installs an approved image into the free slot of an A/B pair; and rolls back on its own if the new software does not prove itself healthy. After every check it sends the carmaker a signed report of what it runs and which attack it refused. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy, and its verifier is tested against repositories built by aktualizr's own tool, the Uptane project's reference client.
 
 ## Evidence of QNX use
 
@@ -16,8 +16,9 @@ Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.
 | The system starts and supervises the agent and the updatable service | System Launch and Monitor (SLM) components, dependencies, repair, users and security types | `qnx/image/snippets/slm.keelson`, `qnx/image/keelson-launch` | "Times SLM started the service's launcher: 1" at the end of `results/qnx-demo-timeline.log` |
 | An enforced security policy: the agent may attach only `/dev/ota`; the service has no privileged ability and no network; even root cannot signal the service | Security policies (`secpolgenerate`, `secpolcompile`, `--secpol=secure`) | `qnx/image/keelson.secpol`, [DECISIONS D28](DECISIONS.md) | `results/qnx-policy-check.log`; the demo log's header reads `image policy: secure` |
 | The image itself: accounts, read-only trust anchors in `/system`, the agent's state in `/data`, the A/B slots | Boot and image customization with the QNX Image Builder (`mkqnximage` snippets, `mkifs`, QNX6 file systems) | `qnx/image/snippets/*`, `scripts/vm.sh`, [DECISIONS D18](DECISIONS.md) | `scripts/vm.sh image` builds it; every log above ran on it |
-| Rust cross-compiled for QNX and linked with the SDP's toolchain | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64`) | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 181 tests pass on the target: `results/qnx-tests-x86_64.log` |
+| Rust cross-compiled for QNX and linked with the SDP's toolchain | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64`) | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 201 tests pass on the target: `results/qnx-tests-x86_64.log` |
 | Memory and undefined-behavior checking on the target | Valgrind 3.17 and the UndefinedBehaviorSanitizer runtime from the SDP | `scripts/qnx-valgrind.sh`, `scripts/qnx-sanitizers.sh` | `results/qnx-valgrind-keelsond.log`: 0 errors, 0 bytes lost; `results/qnx-sanitizers-keelsond.log`: no reports |
+| A codelab that teaches the same confinement on a small example of its own | Resource manager, `procmgr_ability`, SLM security types, `secpolgenerate` and an enforced policy | [docs/CODELAB.md](docs/CODELAB.md), `docs/codelab/` | Every step run on QNX: `results/codelab.log` |
 
 ## What the demo shows
 
@@ -36,7 +37,7 @@ Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.
 | 08 | A genuine v3 that crashes on start | Installs, never reports healthy, ROLLED BACK to v2 on its own, never retried |
 | 09 | The fix, v4 | Installs and reports healthy |
 
-Dashboard v2 also ignores SIGTERM, as a careless service might; the log shows the launcher still replacing it. The payloads are short shell scripts in `demo/dashboard/`, so anyone can read what each version does.
+After every check the car sends the Director a signed version manifest: the image it runs and the attack that check refused, if any. The demo checks each one as the Director would, so the log shows a verified report after every step, naming the attack (DECISIONS D30). Dashboard v2 also ignores SIGTERM, as a careless service might; the log shows the launcher still replacing it. The payloads are short shell scripts in `demo/dashboard/`, so anyone can read what each version does.
 
 ## How it is built
 
@@ -45,9 +46,9 @@ Dashboard v2 also ignores SIGTERM, as a careless service might; the log shows th
   ------------------------------               ----------------------------------------------
   keelson-repo: signs Director and Image       SLM
   repositories, writes the demo steps            keelsond (type keelsond_t, user 61)
-  python3 -m http.server  --- plain HTTP --->      /dev/ota  <-- cat, echo check, echo healthy
-                                                   Rust agent (keelson-ffi -> updater -> uptane-core)
-                                                     state.json, trusted.json, slot-a, slot-b, current
+  demo/server.py  --- metadata, images --->        /dev/ota  <-- cat, echo check, echo healthy
+                  <-- signed manifest -----        Rust agent (keelson-ffi -> updater -> uptane-core)
+  keelson-repo check-manifest (Director)             state.json, trusted.json, slot-a, slot-b, current
                                                  keelson-launch (type dashboard_t, user 62)
                                                    runs /data/keelson/current
 ```
@@ -55,11 +56,13 @@ Dashboard v2 also ignores SIGTERM, as a careless service might; the log shows th
 | Crate or file | What it is |
 |---|---|
 | `crates/uptane-core` | Uptane 2.1.0 full verification of the Director and Image repositories. No I/O, no clock, no randomness, `#![forbid(unsafe_code)]`. Every refusal names the attack. |
-| `crates/updater` | The vehicle side: HTTP client, A/B slots, trial and rollback, saved state. `#![forbid(unsafe_code)]`. |
+| `crates/updater` | The vehicle side: HTTP client, A/B slots, trial and rollback, saved state, signed version manifests. `#![forbid(unsafe_code)]`. |
 | `crates/keelson-ffi` | Six C functions over the agent for the resource manager; the workspace's only `unsafe` code, checked by Miri. |
 | `qnx/keelsond/keelsond.c` | The QNX resource manager, about 300 lines of C. |
 | `qnx/image/` | Image customization: SLM components, accounts, files, the launcher, the security policy. |
-| `crates/keelson-repo` | Host-only: keys, signed repositories, the demo timeline. |
+| `crates/keelson-repo` | Host-only: keys, signed repositories, the demo timeline, and the Director's check of version manifests. |
+| `crates/uptane-core/tests/verification/aktualizr/` | Repositories written by aktualizr's `uptane-generator`, verified by the core (DECISIONS D29). |
+| `docs/codelab/` | The codelab's example: a small confined resource manager. |
 
 Why each piece is built the way it is: [DECISIONS.md](DECISIONS.md). The rules every change is reviewed against: [RULEBOOK.md](RULEBOOK.md). How it lines up with UN R155, UN R156, ISO/SAE 21434, ISO 24089 and Uptane: [STANDARDS-MAP.md](STANDARDS-MAP.md) (designed to align with them; not certified).
 
@@ -76,23 +79,25 @@ demo/run-all.sh                    # terminal 3: play the demo, log to results/
 demo/run-step.sh 02-attack-rollback   # or play one step
 ```
 
-Target tests run on an image without the security policy, which allows only what the demo does: `VM_SECPOL=no VM_POLICY=none scripts/vm.sh image`, boot it, then `scripts/qnx-test.sh`.
+Target tests run on an image without the security policy, which allows only what the demo does: `VM_SECPOL=no VM_POLICY=none scripts/vm.sh image`, boot it, then `scripts/qnx-test.sh`. The codelab runs on a VM of its own: `scripts/codelab-check.sh`. The interop test files are regenerated by `scripts/interop-generate.sh` after building aktualizr's `uptane-generator` (DECISIONS D29).
 
 ## Results
 
 | Check | Command | Result | Proof |
 |---|---|---|---|
 | Format, Clippy (`-D warnings`) on stable 1.100.1 and 1.85.1 | `scripts/check.sh` | pass, 0 warnings | run on every commit |
-| Host tests on stable and 1.85.1 | `scripts/check.sh` | 181 passed: uptane-core 138 (56 unit, 82 integration), updater 38 (21 unit, 17 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 | run on every commit |
+| Host tests on stable and 1.85.1 | `scripts/check.sh` | 201 passed: uptane-core 148 (57 unit, 91 integration), updater 42 (23 unit, 19 end-to-end over HTTP), keelson-ffi 3, keelson-repo 8 | run on every commit |
 | Miri on the only `unsafe` code | `scripts/check.sh` | pass | run on every commit |
 | `cargo deny`, `cargo audit` | `scripts/check.sh` | licenses, bans, sources and advisories ok; 0 vulnerabilities in 34 crates | run on every commit |
-| Tests on QNX OS 8.0 x86_64 | `scripts/qnx-test.sh` | 181 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
-| The demo, under the enforced policy | `demo/run-all.sh` | 6 attacks refused, broken update rolled back, 2 updates installed | [results/qnx-demo-timeline.log](results/qnx-demo-timeline.log) |
+| Tests on QNX OS 8.0 x86_64 | `scripts/qnx-test.sh` | 201 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| Interop with aktualizr's `uptane-generator` | `scripts/interop-generate.sh`, then the tests | 9 tests: the generator's install, Root rotation and delegation approved; its compromised Director, wrong hardware, doubled ECU, expired, older and mixed files refused. Part of the counts above, on the host and on QNX | [DECISIONS D29](DECISIONS.md), [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| The demo, under the enforced policy | `demo/run-all.sh` | 6 attacks refused, broken update rolled back, 2 updates installed; a signed manifest verified after every step | [results/qnx-demo-timeline.log](results/qnx-demo-timeline.log) |
 | The policy refuses root | `demo/policy-check.sh` | `Operation not permitted` | [results/qnx-policy-check.log](results/qnx-policy-check.log) |
 | keelsond under Valgrind on QNX | `scripts/qnx-valgrind.sh` | 0 errors; 0 bytes definitely, indirectly or possibly lost | [results/qnx-valgrind-keelsond.log](results/qnx-valgrind-keelsond.log) |
 | keelsond under UndefinedBehaviorSanitizer on QNX | `scripts/qnx-sanitizers.sh` | no reports while it installs and confirms an update | [results/qnx-sanitizers-keelsond.log](results/qnx-sanitizers-keelsond.log) |
 | The launcher leaves nothing of an old image running | `scripts/qnx-launcher-check.sh` | an image's SIGTERM-proof child is stopped when the image exits and when it is replaced | [results/qnx-launcher-check.log](results/qnx-launcher-check.log) |
-| C formatting and static analysis | `scripts/c-check.sh` | clang-format, clang-tidy (CERT, bugprone, analyzer) and cppcheck: no findings | run before every C commit |
+| C formatting and static analysis | `scripts/c-check.sh` | clang-format, clang-tidy (CERT, bugprone, analyzer) and cppcheck on keelsond and the codelab's example: no findings | run before every C commit |
+| The codelab, every step on QNX | `scripts/codelab-check.sh` | the example serves as its own user on both images; under the recorded policy root may not signal it | [results/codelab.log](results/codelab.log) |
 | Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | no crash in 15 minutes per target: full verification with one metadata file replaced by fuzz input, 351,989 runs; canonical JSON, 11,888,499 runs | [results/fuzz.log](results/fuzz.log) |
 | Independent review | a reviewer that did not write the code, three rounds | 3 high, 4 medium and 5 low findings; two re-checks found some only partly closed and 6 new problems. All are fixed, the code ones with tests, except one accepted and documented limit (below) | [DECISIONS D27](DECISIONS.md) |
 
@@ -103,12 +108,13 @@ Target tests run on an image without the security policy, which allows only what
 - **Not certified.** It is designed to align with UN R155, UN R156, ISO/SAE 21434, ISO 24089 and Uptane ([STANDARDS-MAP.md](STANDARDS-MAP.md)); certification applies to a carmaker's processes.
 - **Demo keys and transport.** One key per role, Root keys online and stored on the host (DECISIONS D20); plain HTTP, which Uptane makes safe for integrity but not for privacy (D22).
 - **Health is self-reported.** A new image proves itself by writing `healthy <slot>` to `/dev/ota`; production would add a functional self-test or watchdog (D23).
-- **A/B is per service, not per boot image.** The updated service runs from one of two slots with automatic rollback; switching whole boot images is not built.
+- **A/B is per service, not per boot image.** The updated service runs from one of two slots with automatic rollback; switching whole boot images is out of scope for this entry.
+- **One ECU, one key in the image.** The dashboard ECU is the Primary and the only ECU; reports from secondary ECUs are not collected. Its signing key is a file in the system image, readable by the agent alone; a production ECU keeps a key of its own in hardware (D30).
 - **Saved state is trusted like a disk.** Planted keys are refused, but whoever can write the agent's state directory could replay its older genuine files, or delete the saved Roots so that rotated-out keys verify again (D26, D27); production would use tamper-resistant storage.
 - **The launcher shares the service's account.** Code running inside an approved image can stall its own restart, for example by stopping the launcher, and so keep later updates from starting. Closing that needs a supervisor in another account or security type, such as SLM with a restart interface a non-root agent may use (D25).
 - **The policy is generated, not hand-written.** It allows what the demo did; test binaries need an image without it (D28).
 - **Rust toolchain.** QNX's own Rust package was not installed (it needs a Software Center sign-in); the build uses upstream nightly Rust with the same source (D19).
-- **Not yet done:** signed ECU version manifests, interop tests against aktualizr's `uptane-generator`, the AI red team.
+- **Review.** The code was reviewed by a separate reviewer that did not write it, in three rounds (D27); no automated red-team tool was run.
 - **QNX license.** Built with the free non-commercial QNX SDP 8.0 license; a product would need a commercial license.
 
 ## Provenance
@@ -128,7 +134,8 @@ What this project builds on. `cargo deny list` prints every crate in the build w
 | clang-tidy, cppcheck | LLVM project; Cppcheck team | 18.1.3; 2.13.0 | https://clang.llvm.org/extra/clang-tidy/, https://cppcheck.sourceforge.io/ | Apache-2.0 with LLVM exception; GPL-3.0 | C static analysis; not distributed here |
 | Uptane Standard for Design and Implementation | Uptane (IEEE-ISTO 6100) | 2.1.0 | https://uptane.org/docs/2.1.0/standard/uptane-standard | Community Specification License 1.0 | The verification procedure |
 | Uptane Deployment Best Practices | Uptane | 2.1.0 | https://uptane.org/docs/2.1.0/deployment/best-practices | Apache-2.0 | Key layout, limits, time |
-| aktualizr | Uptane project | master, read 2026-12-10 | https://github.com/uptane/aktualizr | MPL-2.0 | Read only, to match its metadata format; no code copied |
+| aktualizr | Uptane project | master, commit e5118a7 (2025-10-07) | https://github.com/uptane/aktualizr | MPL-2.0 | Read to match its metadata and manifest formats; its `uptane-generator`, built outside this repository, wrote the interop test files; no code copied |
+| Python | Python Software Foundation | 3.12.3 (Ubuntu) | https://www.python.org/ | PSF-2.0 | `http.server` under the demo server, `demo/server.py`; not distributed here |
 | Guides behind the rulebook | Google, SEI CERT, Rust library team | see RULEBOOK.md | see RULEBOOK.md | see RULEBOOK.md | Distilled review and coding rules |
 
 ## License
