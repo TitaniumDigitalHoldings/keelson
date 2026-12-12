@@ -1,12 +1,12 @@
-date: 2026-12-12T01:04:08Z
-commit: 5e47365
+date: 2026-12-12T02:37:07Z
+commit: 318b2fe
 rustc: rustc 1.102.0-nightly (4d56d8a17 2026-12-09)
 seconds per target: 900
 
 == metadata: no crash
-#351989	DONE   cov: 3767 ft: 11483 corp: 1127/277Kb lim: 2206 exec/s: 390 rss: 467Mb
-Done 351989 runs in 901 second(s)
+#254799	DONE   cov: 3774 ft: 11606 corp: 1153/263Kb lim: 2319 exec/s: 282 rss: 468Mb
+Done 254799 runs in 902 second(s)
 
 == canonical_json: no crash
-#11888499	DONE   cov: 1080 ft: 5949 corp: 1559/309Kb lim: 4096 exec/s: 13194 rss: 561Mb
-Done 11888499 runs in 901 second(s)
+#6036689	DONE   cov: 1123 ft: 6067 corp: 1428/236Kb lim: 4096 exec/s: 6663 rss: 548Mb
+Done 6036689 runs in 906 second(s)

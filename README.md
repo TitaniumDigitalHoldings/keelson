@@ -98,7 +98,7 @@ Target tests run on an image without the security policy, which allows only what
 | The launcher leaves nothing of an old image running | `scripts/qnx-launcher-check.sh` | an image's SIGTERM-proof child is stopped when the image exits and when it is replaced | [results/qnx-launcher-check.log](results/qnx-launcher-check.log) |
 | C formatting and static analysis | `scripts/c-check.sh` | clang-format, clang-tidy (CERT, bugprone, analyzer) and cppcheck on keelsond and the codelab's example: no findings | run before every C commit |
 | The codelab, every step on QNX | `scripts/codelab-check.sh` | the example serves as its own user on both images; under the recorded policy root may not signal it | [results/codelab.log](results/codelab.log) |
-| Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | no crash in 15 minutes per target: full verification with one metadata file replaced by fuzz input, 351,989 runs; canonical JSON, 11,888,499 runs | [results/fuzz.log](results/fuzz.log) |
+| Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | no crash in 15 minutes per target: full verification with one metadata file replaced by fuzz input, 254,799 runs; canonical JSON, 6,036,689 runs (at commit 318b2fe; the fuzzed code is unchanged since) | [results/fuzz.log](results/fuzz.log) |
 | Independent review | a reviewer that did not write the code, four rounds | 3 high, 4 medium and 5 low findings first; three later rounds found some fixes only partly closed and further problems, none above medium. Each is fixed, the code ones with tests, or documented as an accepted limit (below, D25, D30) | [DECISIONS D27](DECISIONS.md) |
 
 ## Limitations and scope
