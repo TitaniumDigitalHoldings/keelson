@@ -635,3 +635,21 @@ fn the_report_counter_survives_a_restart_of_the_agent() {
     car.updater().check(now()).unwrap();
     assert_eq!(director_reads(&car, 1, Some(1)).unwrap().counter, 2);
 }
+
+#[test]
+fn a_huge_name_from_a_compromised_director_does_not_bloat_the_report() {
+    let mut car = Car::new("manifest-huge");
+    let name = format!("dashboard-{}.img", "x".repeat(70 * 1024));
+    car.assign(&name, V2, 2);
+    let mut updater = car.updater();
+    refused_as(updater.check(now()).unwrap(), Attack::ArbitrarySoftware);
+    let manifest = &car.manifests()[0];
+    assert!(manifest.len() < 4096, "{} bytes", manifest.len());
+    let report = director_reads(&car, 0, None).unwrap();
+    assert!(
+        report.attacks_detected.ends_with("..."),
+        "{}",
+        report.attacks_detected
+    );
+    assert!(updater.status().len() < 2048, "{}", updater.status().len());
+}

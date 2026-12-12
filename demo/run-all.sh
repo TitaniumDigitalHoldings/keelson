@@ -23,6 +23,12 @@ car() { scripts/vm.sh ssh "$@"; }
         echo "-- current -> $(car readlink /data/keelson/current); the service says: $(car tail -n 1 /data/dashboard/dashboard.log)"
     done
     echo
+    echo "== A replay: the Director checks the car's first manifest again"
+    first=$(ls target/demo/received | head -n 1)
+    cargo run --quiet --locked -p keelson-repo -- check-manifest --keys target/demo/director-ecu-keys.json \
+        --vin KEELSON-DEMO-0001 --manifest "target/demo/received/$first" \
+        --after "$(cat target/demo/director-accepted)" 2>&1 || true
+    echo
     echo "== What the service printed, in order (repeated lines counted)"
     car cat /data/dashboard/dashboard.log | uniq -c
     echo

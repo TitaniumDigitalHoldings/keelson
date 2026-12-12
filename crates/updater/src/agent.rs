@@ -276,7 +276,7 @@ impl<S: Services> Updater<S> {
             self.slots.activate(self.state.active)?;
             self.restart_service()?;
         }
-        self.send_manifest(&event)?;
+        self.send_manifest(&event);
         Ok(event)
     }
 
@@ -381,20 +381,26 @@ impl<S: Services> Updater<S> {
     /// Signs the vehicle version manifest and sends it to the Director: the
     /// image the ECU runs and the attack this check refused, if any (Uptane
     /// 5.4.2.1, DECISIONS D30). The counter is saved before the manifest
-    /// leaves, so no two manifests share one. A manifest that cannot be sent
-    /// is noted in the status; the next check sends a newer one.
-    fn send_manifest(&mut self, event: &Event) -> Result<(), AgentError> {
+    /// leaves, so no two manifests share one. Nothing here can fail the
+    /// check, which has already been recorded: a manifest that cannot be
+    /// saved, built or sent is noted in the status, and the next check sends
+    /// a newer one.
+    fn send_manifest(&mut self, event: &Event) {
         let Some(installed) = self.state.installed.clone() else {
             "not sent: no image is installed yet".clone_into(&mut self.manifest_note);
-            return Ok(());
+            return;
         };
         let attacks_detected = match event {
             Event::Refused(error) if error.attack().is_some() => printable(&error.to_string()),
             _ => String::new(),
         };
         self.state.report_counter = self.state.report_counter.saturating_add(1);
-        self.save_state(&self.state)?;
         let counter = self.state.report_counter;
+        if let Err(error) = self.save_state(&self.state) {
+            self.manifest_note =
+                format!("report {counter} not sent: its counter was not saved: {error}");
+            return;
+        }
         let report = Report {
             ecu: &self.config.ecu,
             installed: &installed,
@@ -410,7 +416,6 @@ impl<S: Services> Updater<S> {
                 },
                 Err(error) => format!("report {counter} not built: {error}"),
             };
-        Ok(())
     }
 
     /// Downloads an approved image into the free slot and puts it on trial.
@@ -521,10 +526,18 @@ impl<S: Services> Updater<S> {
     }
 }
 
-/// `text` with everything but printable ASCII replaced by `?`: no control
-/// characters, line separators or direction overrides from outside.
+/// The most characters of one value from outside that the status, the state
+/// and the version manifest keep.
+const MAX_SHOWN: usize = 300;
+
+/// `text` with everything but printable ASCII replaced by `?` (no control
+/// characters, line separators or direction overrides from outside), cut to
+/// `MAX_SHOWN` characters so that a long value cannot bloat the status, the
+/// state or the manifest.
 fn printable(text: &str) -> String {
-    text.chars()
+    let mut shown: String = text
+        .chars()
+        .take(MAX_SHOWN)
         .map(|c| {
             if c == ' ' || c.is_ascii_graphic() {
                 c
@@ -532,7 +545,11 @@ fn printable(text: &str) -> String {
                 '?'
             }
         })
-        .collect()
+        .collect();
+    if text.chars().nth(MAX_SHOWN).is_some() {
+        shown.push_str("...");
+    }
+    shown
 }
 
 /// The two repositories over HTTP, as the core's [`Fetcher`].
@@ -615,6 +632,14 @@ mod tests {
         fs::write(&account.pid_file, format!("{}\n", launcher.id())).unwrap();
         account.restart().unwrap();
         assert_eq!(launcher.wait().unwrap().signal(), Some(1));
+    }
+
+    #[test]
+    fn a_long_value_from_outside_is_cut_short() {
+        let shown = printable(&"x".repeat(70 * 1024));
+        assert_eq!(shown.len(), 303);
+        assert!(shown.ends_with("..."));
+        assert_eq!(printable(&"x".repeat(300)), "x".repeat(300));
     }
 
     #[test]

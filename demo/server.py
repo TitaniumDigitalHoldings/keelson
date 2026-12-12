@@ -5,7 +5,8 @@ Serves the step of the demo that target/demo/www/live points at, as
 `python3 -m http.server` would, and plays the Director receiving version
 manifests: each PUT to /director/manifest is kept, numbered in order of
 arrival, in the directory named second (DECISIONS D30). demo/run-step.sh
-checks each one with `keelson-repo check-manifest`.
+checks each one with `keelson-repo check-manifest`. A manifest is a few
+kilobytes; at most MAX_KEPT are kept, so nobody can fill the disk with them.
 
 usage: demo/server.py ROOT RECEIVED
 """
@@ -14,13 +15,16 @@ import functools
 import http.server
 import os
 import sys
+import threading
 
 ADDRESS = ("192.168.122.1", 8080)
-LIMIT = 64 * 1024  # a vehicle version manifest is a few kilobytes
+LIMIT = 64 * 1024
+MAX_KEPT = 1000
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     received = ""
+    numbering = threading.Lock()
 
     def do_PUT(self):
         if self.path != "/director/manifest":
@@ -35,9 +39,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(413)
             return
         body = self.rfile.read(length)
-        number = len(os.listdir(self.received)) + 1
-        with open(os.path.join(self.received, f"manifest-{number:03d}.json"), "wb") as out:
-            out.write(body)
+        # Numbering and writing under one lock, so that two manifests
+        # arriving together cannot take the same number.
+        with self.numbering:
+            number = len(os.listdir(self.received)) + 1
+            if number > MAX_KEPT:
+                self.send_error(507)
+                return
+            with open(os.path.join(self.received, f"manifest-{number:04d}.json"), "xb") as out:
+                out.write(body)
         self.send_response(204)
         self.end_headers()
 

@@ -20,6 +20,7 @@ use std::error::Error;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use keelson_repo::manifest::check_vehicle_manifest;
@@ -46,7 +47,18 @@ struct Images {
     evil: Vec<u8>,
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+/// Runs the command and prints any failure as a sentence, not as debug output.
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("keelson-repo: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let given = |name: &str| -> Option<String> {
         args.iter()
