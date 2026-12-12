@@ -14,7 +14,7 @@ else
     headers=$QNX_TARGET/usr/include
     compiler_headers=$(ls -d "$QNX_HOST"/usr/lib/gcc/x86_64-pc-nto-qnx8.0.0/*/include | head -n 1)
 fi
-sources=(qnx/keelsond/keelsond.c)
+sources=(qnx/keelsond/keelsond.c docs/codelab/greeter.c)
 
 clang-format --dry-run --Werror "${sources[@]}"
 

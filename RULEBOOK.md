@@ -100,6 +100,7 @@ From the Uptane Standard 2.1.0 and the Uptane Deployment Best Practices 2.1.0.
 | Undefined behavior in C | `scripts/qnx-sanitizers.sh`: keelsond built with UndefinedBehaviorSanitizer, same run | QNX in QEMU |
 | Tests on target | `scripts/qnx-test.sh`: every workspace test binary run on QNX 8.0 | QNX in QEMU |
 | Service launcher | `scripts/qnx-launcher-check.sh`: nothing of an old image survives its end or a switch | QNX in QEMU |
+| Codelab | `scripts/codelab-check.sh`: every step of `docs/CODELAB.md`, on a VM of its own | QNX in QEMU |
 
 ## 7. Wording rules for anything a person reads
 

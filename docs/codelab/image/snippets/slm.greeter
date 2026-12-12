@@ -1,0 +1,8 @@
+  <SLM:component name="greeter">
+    <SLM:depend>root-fs</SLM:depend>
+    <SLM:command>/system/bin/greeter</SLM:command>
+    <SLM:args>-u 70 -g 70</SLM:args>
+    <SLM:waitfor wait="pathname">/dev/greeting</SLM:waitfor>
+    <SLM:repair>restart</SLM:repair>
+    SLMTYPE_P(greeter_t)
+  </SLM:component>
