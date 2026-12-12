@@ -4,9 +4,20 @@
 
 A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard, in Rust; installs an approved image into the free slot of an A/B pair; and rolls back on its own if the new software does not prove itself healthy. After every check it sends the carmaker a signed report of what it runs and which attack it refused. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy, and its verifier is tested against repositories built by aktualizr's own tool, the Uptane project's reference client.
 
+**For a quick read:** [docs/PROJECT-GUIDE.pdf](docs/PROJECT-GUIDE.pdf), the project in ten pages. **To learn the QNX side by doing it:** the codelab [docs/CODELAB.md](docs/CODELAB.md) (also as [docs/CODELAB.pdf](docs/CODELAB.pdf)), "Confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record".
+
 ## Evidence of QNX use
 
-Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.0 with the 8.0.6 update, installed 2026-12-11; the kernel reports `QNX 8.0.0 2026/10/30`). Each line names the files and the log that proves it. Video moments are added after the video is recorded ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)).
+Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.0 with the 8.0.6 update, installed 2026-12-11; the kernel reports `QNX 8.0.0 2026/10/30`). Each line names the files and the log that proves it.
+
+In the video ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)):
+- 0:04 an attack refused;
+- 0:12 the QNX OS 8.0 version, target and toolchain;
+- 0:33 an update installed and confirmed;
+- 0:55 to 1:40 six attacks refused;
+- 1:40 a live failure and the automatic rollback;
+- 2:11 the security policy refusing root;
+- 2:22 the test results on QNX.
 
 | What | QNX technology | Files | Proof |
 |---|---|---|---|

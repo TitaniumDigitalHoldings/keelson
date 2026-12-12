@@ -1,6 +1,23 @@
-# Devpost description (draft)
+# Devpost description (final text; the links are filled in when the repository and the video are public)
 
-Category: Automotive & Mobility. Bonus: Best Use of QNX-specific Technologies. Codelab URL field: [docs/CODELAB.md](CODELAB.md), once the repository is public.
+**Submission fields**
+- **Category:** Automotive & Mobility.
+- **Bonus:** every entry is considered for Best use of QNX-specific Technologies without opting in.
+- **Best Codelab/Tutorial URL:** the public repository's `docs/CODELAB.md`, "Confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record". It is also there as `docs/CODELAB.pdf`.
+- **Video:** the YouTube link, once the owner has uploaded it.
+- **Repository:** the public repository's URL.
+- **Project guide for judges:** `docs/PROJECT-GUIDE.pdf`, ten pages.
+
+## The video (2:54)
+
+Everything in it runs live on QNX OS 8.0 in QEMU; the timestamps are fixed by the shot list in `docs/VIDEO-SCRIPT.md`:
+- **0:04** an attack refused;
+- **0:12** the QNX OS 8.0 version, target and toolchain on screen;
+- **0:33** a genuine update installed and confirmed;
+- **0:55 to 1:40** six attacks refused, each reported to the server in a signed report;
+- **1:40** a live failure: a signed update crashes on QNX and the car rolls back on its own;
+- **2:11** the QNX security policy refusing root;
+- **2:22** the architecture and the test results on QNX.
 
 ## Inspiration
 
@@ -27,7 +44,7 @@ Keelson is an update agent for QNX OS 8.0.
 
 ## Evidence of QNX use
 
-See the "Evidence of QNX use" table at the top of the README: each QNX technology, the files that use it, and the log from the QNX target that proves it.
+See the "Evidence of QNX use" table at the top of the README, and the project guide (`docs/PROJECT-GUIDE.pdf`): each QNX technology, the files that use it, and the log from the QNX target that proves it.
 - 203 tests pass on QNX OS 8.0 x86_64 in QEMU.
 - The full demo runs under the enforced policy: six attacks refused, an automatic rollback, and a verified signed report after every step.
 - keelsond runs clean under Valgrind and UndefinedBehaviorSanitizer on the target.

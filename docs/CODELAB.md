@@ -1,5 +1,7 @@
 # Codelab: confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record
 
+*Also as a printable PDF, with the terminal captures from the test run: [CODELAB.pdf](CODELAB.pdf).*
+
 **What you will do.** Write a small QNX resource manager in C, `greeter`, which serves `/dev/greeting`. Then confine it in layers:
 1. It gives up root, and locks root's abilities, as soon as it has attached its path.
 2. QNX's System Launch and Monitor (SLM) starts it under its own account and its own security type.
