@@ -21,6 +21,9 @@ vm_ram=${VM_RAM:-2G}
 # VM_SECPOL=develop VM_POLICY=none runs QNX's secpolgenerate to record a new policy.
 vm_secpol=${VM_SECPOL:-secure}
 vm_policy=${VM_POLICY:-../image/keelson.secpol}
+# VM_SANITIZERS=yes adds QNX's AddressSanitizer and UndefinedBehaviorSanitizer runtimes
+# (scripts/qnx-sanitizers.sh).
+vm_sanitizers=${VM_SANITIZERS:-no}
 key=${VM_KEY:-$HOME/.ssh/qnx_vm_ed25519}
 ssh_opts=(-i "$key" -o UserKnownHostsFile="$vm_dir/known_hosts" -o StrictHostKeyChecking=accept-new
           -o ConnectTimeout=10 -o LogLevel=ERROR)
@@ -32,6 +35,7 @@ image_options=(
     --ssh-ident=ssh-ident.pub
     --data-size=1024
     --valgrind=yes
+    --sanitizers="$vm_sanitizers"
     --slm=yes
     --secpol="$vm_secpol"
     --policy="$vm_policy"
@@ -59,7 +63,7 @@ mac_address() {
 case "${1:-}" in
 image)
     mkdir -p "$vm_dir"
-    if [ -f "$vm_dir/local/options" ] && pgrep -f "mac=$(mac_address)" >/dev/null; then
+    if [ -f "$vm_dir/local/options" ] && pgrep -f "qemu-system-x86_64 .*mac=$(mac_address)" >/dev/null; then
         echo "stop the VM first (scripts/vm.sh stop): it has the disk image open" >&2
         exit 1
     fi
@@ -93,10 +97,10 @@ push)
     exec scp -q "${ssh_opts[@]}" "${@:1:$#-1}" "root@$vm_ip:$dest"
     ;;
 stop)
-    # By this VM's own MAC address, so another VM on the same host is never touched.
+    # By this VM's own MAC address on a QEMU command line, so no other VM or process is touched.
     mac=$(mac_address)
     [ -n "$mac" ] || { echo "no image built yet" >&2; exit 1; }
-    pkill -f "mac=$mac"
+    pkill -f "qemu-system-x86_64 .*mac=$mac"
     ;;
 *)
     sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
