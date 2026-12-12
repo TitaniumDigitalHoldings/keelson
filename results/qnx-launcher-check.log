@@ -1,0 +1,17 @@
+date: 2026-12-12T01:14:30Z
+commit: bada7b6
+target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+
+case 1, image exits by itself: started 3 times; children of earlier images still running: 0
+case 1: PASS
+case 2, SIGHUP to the launcher: first image and its child still running: 0; images started: 2
+case 2: PASS
+
+== the launcher's own output
+/data/launcher-check/launch: No controlling tty (open /dev/tty: No such device or address)
+/data/launcher-check/launch: Can't find tty file descriptor
+/data/launcher-check/launch: warning: won't have full job control
+/data/launcher-check/launch: No controlling tty (open /dev/tty: No such device or address)
+/data/launcher-check/launch: Can't find tty file descriptor
+/data/launcher-check/launch: warning: won't have full job control
+Killed 
