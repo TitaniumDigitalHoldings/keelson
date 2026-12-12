@@ -16,7 +16,7 @@ Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.
 | The system starts and supervises the agent and the updatable service | System Launch and Monitor (SLM) components, dependencies, repair, users and security types | `qnx/image/snippets/slm.keelson`, `qnx/image/keelson-launch` | "Times SLM started the service's launcher: 1" at the end of `results/qnx-demo-timeline.log` |
 | An enforced security policy: the agent may attach only `/dev/ota`; the service has no privileged ability and no network; even root cannot signal the service | Security policies (`secpolgenerate`, `secpolcompile`, `--secpol=secure`) | `qnx/image/keelson.secpol`, [DECISIONS D28](DECISIONS.md) | `results/qnx-policy-check.log`; the demo log's header reads `image policy: secure` |
 | The image itself: accounts, read-only trust anchors in `/system`, the agent's state in `/data`, the A/B slots | Boot and image customization with the QNX Image Builder (`mkqnximage` snippets, `mkifs`, QNX6 file systems) | `qnx/image/snippets/*`, `scripts/vm.sh`, [DECISIONS D18](DECISIONS.md) | `scripts/vm.sh image` builds it; every log above ran on it |
-| Rust cross-compiled for QNX and linked with the SDP's toolchain | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64`) | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 179 tests pass on the target: `results/qnx-tests-x86_64.log` |
+| Rust cross-compiled for QNX and linked with the SDP's toolchain | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64`) | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 181 tests pass on the target: `results/qnx-tests-x86_64.log` |
 | Memory and undefined-behavior checking on the target | Valgrind 3.17 and the UndefinedBehaviorSanitizer runtime from the SDP | `scripts/qnx-valgrind.sh`, `scripts/qnx-sanitizers.sh` | `results/qnx-valgrind-keelsond.log`: 0 errors, 0 bytes lost; `results/qnx-sanitizers-keelsond.log`: no reports |
 
 ## What the demo shows
@@ -83,17 +83,18 @@ Target tests run on an image without the security policy, which allows only what
 | Check | Command | Result | Proof |
 |---|---|---|---|
 | Format, Clippy (`-D warnings`) on stable 1.100.1 and 1.85.1 | `scripts/check.sh` | pass, 0 warnings | run on every commit |
-| Host tests on stable and 1.85.1 | `scripts/check.sh` | 179 passed: uptane-core 138 (56 unit, 82 integration), updater 36 (19 unit, 17 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 | run on every commit |
+| Host tests on stable and 1.85.1 | `scripts/check.sh` | 181 passed: uptane-core 138 (56 unit, 82 integration), updater 38 (21 unit, 17 end-to-end over HTTP), keelson-ffi 3, keelson-repo 2 | run on every commit |
 | Miri on the only `unsafe` code | `scripts/check.sh` | pass | run on every commit |
 | `cargo deny`, `cargo audit` | `scripts/check.sh` | licenses, bans, sources and advisories ok; 0 vulnerabilities in 34 crates | run on every commit |
-| Tests on QNX OS 8.0 x86_64 | `scripts/qnx-test.sh` | 179 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| Tests on QNX OS 8.0 x86_64 | `scripts/qnx-test.sh` | 181 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
 | The demo, under the enforced policy | `demo/run-all.sh` | 6 attacks refused, broken update rolled back, 2 updates installed | [results/qnx-demo-timeline.log](results/qnx-demo-timeline.log) |
 | The policy refuses root | `demo/policy-check.sh` | `Operation not permitted` | [results/qnx-policy-check.log](results/qnx-policy-check.log) |
 | keelsond under Valgrind on QNX | `scripts/qnx-valgrind.sh` | 0 errors; 0 bytes definitely, indirectly or possibly lost | [results/qnx-valgrind-keelsond.log](results/qnx-valgrind-keelsond.log) |
 | keelsond under UndefinedBehaviorSanitizer on QNX | `scripts/qnx-sanitizers.sh` | no reports while it installs and confirms an update | [results/qnx-sanitizers-keelsond.log](results/qnx-sanitizers-keelsond.log) |
+| The launcher leaves nothing of an old image running | `scripts/qnx-launcher-check.sh` | an image's SIGTERM-proof child is stopped when the image exits and when it is replaced | [results/qnx-launcher-check.log](results/qnx-launcher-check.log) |
 | C formatting and static analysis | `scripts/c-check.sh` | clang-format, clang-tidy (CERT, bugprone, analyzer) and cppcheck: no findings | run before every C commit |
 | Fuzzing the metadata parsers and canonical JSON | `scripts/fuzz.sh` | see the log | [results/fuzz.log](results/fuzz.log) |
-| Independent review | a reviewer that did not write the code | 3 high, 4 medium and 5 low findings; a re-check found some only partly closed and 3 new problems. All are fixed, the code ones with tests | [DECISIONS D27](DECISIONS.md) |
+| Independent review | a reviewer that did not write the code, three rounds | 3 high, 4 medium and 5 low findings; two re-checks found some only partly closed and 6 new problems. All are fixed, the code ones with tests, except one accepted and documented limit (below) | [DECISIONS D27](DECISIONS.md) |
 
 ## Limitations and scope
 
@@ -103,7 +104,8 @@ Target tests run on an image without the security policy, which allows only what
 - **Demo keys and transport.** One key per role, Root keys online and stored on the host (DECISIONS D20); plain HTTP, which Uptane makes safe for integrity but not for privacy (D22).
 - **Health is self-reported.** A new image proves itself by writing `healthy <slot>` to `/dev/ota`; production would add a functional self-test or watchdog (D23).
 - **A/B is per service, not per boot image.** The updated service runs from one of two slots with automatic rollback; switching whole boot images is not built.
-- **Saved state is trusted like a disk.** Planted keys are refused, but whoever can write the agent's state directory could replay its older genuine files (D26); production would use tamper-resistant storage.
+- **Saved state is trusted like a disk.** Planted keys are refused, but whoever can write the agent's state directory could replay its older genuine files, or delete the saved Roots so that rotated-out keys verify again (D26, D27); production would use tamper-resistant storage.
+- **The launcher shares the service's account.** Code running inside an approved image can stall its own restart, for example by stopping the launcher, and so keep later updates from starting. Closing that needs a supervisor in another account or security type, such as SLM with a restart interface a non-root agent may use (D25).
 - **The policy is generated, not hand-written.** It allows what the demo did; test binaries need an image without it (D28).
 - **Rust toolchain.** QNX's own Rust package was not installed (it needs a Software Center sign-in); the build uses upstream nightly Rust with the same source (D19).
 - **Not yet done:** signed ECU version manifests, interop tests against aktualizr's `uptane-generator`, the AI red team.

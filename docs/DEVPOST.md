@@ -19,7 +19,7 @@ Keelson is an update agent for QNX OS 8.0. It checks every update with Uptane 2.
 
 ## Evidence of QNX use
 
-See the "Evidence of QNX use" table at the top of the README: each QNX technology with the files that use it and the log from the QNX target that proves it. 179 tests pass on QNX OS 8.0 x86_64 in QEMU; the full demo, six attacks and an automatic rollback, runs under the enforced policy; keelsond runs clean under Valgrind on the target.
+See the "Evidence of QNX use" table at the top of the README: each QNX technology with the files that use it and the log from the QNX target that proves it. 181 tests pass on QNX OS 8.0 x86_64 in QEMU; the full demo, six attacks and an automatic rollback, runs under the enforced policy; keelsond runs clean under Valgrind on the target.
 
 ## Challenges we ran into
 
