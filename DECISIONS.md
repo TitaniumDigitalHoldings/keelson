@@ -123,7 +123,7 @@ Timings or functional evaluations of QNX itself, and any QNX versus other operat
 
 ## D14. Host build environment
 
-**Decision.** Develop and test the Rust core in WSL Ubuntu 24.04 on the development laptop, with rustup installed there on 2026-12-10 (stable 1.100.1 and 1.85.1). The repository lives on the Windows side at `C:\Users\user\qnx-hackathon\car-updates` (outside OneDrive). Since 2026-12-14 the QNX build runs cargo on Windows, with QNX's Rust package (D19).
+**Decision.** Develop and test the Rust core in WSL Ubuntu 24.04 on the development laptop, with rustup installed there on 2026-12-10 (stable 1.100.1 and 1.85.1). The repository lives on the Windows side, outside any synced folder, where both WSL and Windows programs reach it. Since 2026-12-14 the QNX build runs cargo on Windows, with QNX's Rust package (D19).
 
 **Why.** WSL Ubuntu 24.04 is where QEMU and the `virbr0` bridge for the QNX guest already live, `cargo fuzz` needs Linux, and Rust was not installed anywhere on the machine.
 

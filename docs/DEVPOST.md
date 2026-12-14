@@ -4,7 +4,7 @@
 - **Category:** Automotive & Mobility.
 - **Bonus:** every entry is considered for Best use of QNX-specific Technologies without opting in.
 - **Best Codelab/Tutorial URL:** the public repository's `docs/CODELAB.md`, "Confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record". It is also there as `docs/CODELAB.pdf`.
-- **Video:** the YouTube link, once the owner has uploaded it.
+- **Video:** the YouTube link, once it is uploaded.
 - **Repository:** the public repository's URL.
 - **Project guide for judges:** `docs/PROJECT-GUIDE.pdf`, ten pages.
 
