@@ -4,13 +4,13 @@ Everything shown runs live on QNX OS 8.0, x86_64, in QEMU with KVM; nothing is m
 
 **Screen.** One terminal window, split in two. Left: the car, a shell on QNX following the service's output (`scripts/vm.sh ssh tail -f /data/dashboard/dashboard.log`). Right: the host, where `demo/run-step.sh` points the server at a step, asks the car to check, prints what the car says on `/dev/ota`, and checks the signed report the car sends back. For shot S07 the right pane is zoomed to the full window.
 
-**Evidence of QNX use on screen.** S02 shows the QNX version and target (`uname -a` on the car), the toolchain and the target that ran the tests (the header of `results/qnx-tests-x86_64.log`), and the agent built for QNX (`file` on the binary: an x86-64 ELF whose interpreter is QNX's `ldqnx-64.so.2`).
+**Evidence of QNX use on screen.** S02 shows the QNX version and target (`uname -a` on the car); the compiler that built the tests, QNX's own rustc 1.85.1 for `x86_64-pc-nto-qnx800`, and the SDP package it came from (the header of `results/qnx-tests-x86_64.log`); and the agent built for QNX (`file` on the binary: an x86-64 ELF whose interpreter is QNX's `ldqnx-64.so.2`).
 
 | Time | Shot | On screen (exact action) | Narration |
 |---|---|---|---|
 | 0:00 to 0:04 | C1 | Title card: "Keelson", "Secure over-the-air updates for cars", "Built on QNX OS 8.0" | (none) |
 | 0:04 to 0:12 | S01 | Cold open, cut from S04e: `demo/run-step.sh 06-attack-compromised-director`, then `REFUSED (arbitrary software attack)` | Steal one update server's keys, and you could push your own code into a car. |
-| 0:12 to 0:33 | S02 | Right: `scripts/vm.sh ssh uname -a`; `head -n 4 results/qnx-tests-x86_64.log`; `file target/x86_64-pc-qnx/release/keelsond`; `scripts/vm.sh ssh cat /dev/ota` | Keelson refuses any update the carmaker did not sign for this exact part of this exact car. / This is QNX OS 8.0 in QEMU. Keelson runs as a resource manager, /dev/ota, built with QNX's own compiler. |
+| 0:12 to 0:33 | S02 | Right: `scripts/vm.sh ssh uname -a`; `head -n 7 results/qnx-tests-x86_64.log`; `file target/qnx/x86_64-pc-nto-qnx800/release/keelsond`; `scripts/vm.sh ssh cat /dev/ota` | Keelson refuses any update the carmaker did not sign for this exact part of this exact car. / This is QNX OS 8.0 in QEMU. Keelson runs as a resource manager, /dev/ota, built with QNX's own compiler. |
 | 0:33 to 0:55 | S03 | Right: `demo/run-step.sh 00-factory`, `demo/run-step.sh 01-update-v2`, then `scripts/vm.sh ssh cat /dev/ota` ("reported healthy and is now installed"). Left: `dashboard v1 running`, then `dashboard v2 running` | A genuine update first. The car checks both of the carmaker's servers, installs version two in its spare slot, switches, and keeps it only after version two reports it started correctly. |
 | 0:55 to 1:01 | S04a | `demo/run-step.sh 02-attack-rollback`: `REFUSED (rollback attack)` | Now the attacks. Old metadata replayed to roll the car back: refused. Stale metadata to freeze it: refused. |
 | 1:01 to 1:07 | S04b | `demo/run-step.sh 03-attack-freeze`: `REFUSED (freeze attack)` | (continues) |

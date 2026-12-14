@@ -40,6 +40,7 @@ Keelson is an update agent for QNX OS 8.0.
   - state that survives restarts without letting saved files bring in new keys;
   - ECU and vehicle version manifests signed with the ECU's own Ed25519 key, in aktualizr's format.
 - **`keelsond`** (C, about 300 lines): the QNX resource manager over a six-function C interface to the Rust agent. It reads each client's credentials from the message, uses a timer pulse to its own channel, and gives up root with `procmgr_ability` right after attaching its path.
+- **The toolchain:** QNX SDP 8.0's own Rust package, rustc 1.85.1 with its standard library for `x86_64-pc-nto-qnx800`, linked into rustup as QNX's documentation describes, and the SDP's `qcc` for the C and the final link.
 - **The QNX image**, built with `mkqnximage`: two service accounts, trust anchors read-only in `/system`, SLM components, and a security policy that `secpolgenerate` recorded while the whole demo ran, then enforced.
 
 ## Evidence of QNX use
@@ -74,6 +75,6 @@ QNX's message-passing design makes privilege separation natural. The update logi
 
 ## Built with
 
-QNX SDP 8.0 (8.0.6 update), QNX OS 8.0, Rust, C, QEMU, Uptane 2.1.0, aktualizr's uptane-generator (for tests).
+QNX SDP 8.0 (8.0.6 update) and its Rust toolchain (rustc 1.85.1), QNX OS 8.0, Rust, C, QEMU, Uptane 2.1.0, aktualizr's uptane-generator (for tests).
 
 AI disclosure: built with an AI-native process.
