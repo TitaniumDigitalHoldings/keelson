@@ -1,5 +1,6 @@
-date: 2026-12-12T02:47:26Z
-commit: 15d145e
+date: 2026-12-14T20:48:07Z
+commit: b851c3f
+command: scripts/qnx-sanitizers.sh
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 build: qcc -fsanitize=undefined -fno-sanitize-recover=all
 
@@ -26,4 +27,4 @@ manifest: report 1 sent to the Director
 
 == keelsond-sanitized's own output (a sanitizer report would appear here)
 keelsond: serving /dev/ota as uid 61
-keelson-restart: kill: 81940: No such process
+keelson-restart: kill: 81938: No such process

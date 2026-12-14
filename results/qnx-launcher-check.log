@@ -1,5 +1,6 @@
-date: 2026-12-12T02:46:13Z
-commit: 15d145e
+date: 2026-12-14T20:47:31Z
+commit: b851c3f
+command: scripts/qnx-launcher-check.sh
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 
 case 1, image exits by itself: started 3 times; children of earlier images still running: 0

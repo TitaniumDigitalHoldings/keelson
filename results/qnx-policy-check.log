@@ -1,12 +1,13 @@
-date: 2026-12-12T02:48:54Z
-commit: 15d145e
+date: 2026-12-14T20:46:25Z
+commit: b851c3f
+command: demo/policy-check.sh
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 image policy: secure
 
 == root asks the launcher to stop (kill -s TERM, its pid from /data/dashboard/launcher.pid)
 uid=0(root) gid=0(root) groups=0(root)
-exit status 1
 sh: kill: 106514: Operation not permitted
+exit status 1
 
 == the service is still running
 keelsond            

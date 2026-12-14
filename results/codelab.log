@@ -1,5 +1,6 @@
-date: 2026-12-12T03:09:43Z
-commit: 99cf64c
+date: 2026-12-14T20:48:18Z
+commit: b851c3f
+command: scripts/codelab-check.sh
 
 == Step 1: build greeter
 $ qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c
@@ -18,7 +19,7 @@ hello from greeter, pid 217102, running as uid 70
 
 == Step 4: save the recorded policy
 $ cat /dev/secpolgenerate/policy > ../greeter.secpol
-492 lines; the rules for greeter_t:
+483 lines; the rules for greeter_t:
 allow_attach greeter_t {
     /dev/greeting
 };
