@@ -10,7 +10,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
-out=$repo/target/x86_64-pc-qnx/release
+out=$repo/target/qnx/x86_64-pc-nto-qnx800/release
 log=results/qnx-sanitizers-keelsond.log
 car() { scripts/vm.sh ssh "$@"; }
 
@@ -24,7 +24,7 @@ fi
     -fsanitize=undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
     -I "$repo/crates/keelson-ffi/include" \
     -o "$out/keelsond-sanitized" "$repo/qnx/keelsond/keelsond.c" "$out/libkeelson_ffi.a" \
-    -lubsan -lgcc_s -lm -lsocket -lregex -lfsnotify -Wl,-z,noexecstack
+    -lubsan -lgcc_s -lc -lm -lsocket -lregex -Wl,-z,noexecstack
 
 ln -sfn 01-update-v2 target/demo/www/live
 car 'mkdir -p /data/sanitizers'

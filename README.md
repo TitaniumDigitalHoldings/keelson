@@ -27,7 +27,7 @@ In the video ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)):
 | The system starts and supervises the agent and the updatable service | System Launch and Monitor (SLM) components, dependencies, repair, users and security types | `qnx/image/snippets/slm.keelson`, `qnx/image/keelson-launch` | "Times SLM started the service's launcher: 1" at the end of `results/qnx-demo-timeline.log` |
 | An enforced security policy: the agent may attach only `/dev/ota`; the service has no privileged ability and no network; even root cannot signal the service | Security policies (`secpolgenerate`, `secpolcompile`, `--secpol=secure`) | `qnx/image/keelson.secpol`, [DECISIONS D28](DECISIONS.md) | `results/qnx-policy-check.log`; the demo log's header reads `image policy: secure` |
 | The image itself: accounts, read-only trust anchors in `/system`, the agent's state in `/data`, the A/B slots | Boot and image customization with the QNX Image Builder (`mkqnximage` snippets, `mkifs`, QNX6 file systems) | `qnx/image/snippets/*`, `scripts/vm.sh`, [DECISIONS D18](DECISIONS.md) | `scripts/vm.sh image` builds it; every log above ran on it |
-| Rust cross-compiled for QNX and linked with the SDP's toolchain | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64`) | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 203 tests pass on the target: `results/qnx-tests-x86_64.log` |
+| Rust compiled for QNX by QNX's own compiler and linked with the SDP's toolchain | QNX SDP 8.0's Rust package: rustc 1.85.1 and its standard library for `x86_64-pc-nto-qnx800`, driven by cargo as a custom rustup toolchain; `qcc` from QNX SDP 8.0 | `scripts/qnx-cargo.sh`, `scripts/qnx-build.sh`, [DECISIONS D19](DECISIONS.md) | 203 tests pass on the target, and the log's header names the compiler and its package: `results/qnx-tests-x86_64.log` |
 | Memory and undefined-behavior checking on the target | Valgrind 3.17 and the UndefinedBehaviorSanitizer runtime from the SDP | `scripts/qnx-valgrind.sh`, `scripts/qnx-sanitizers.sh` | `results/qnx-valgrind-keelsond.log`: 0 errors, 0 bytes lost; `results/qnx-sanitizers-keelsond.log`: no reports |
 | A codelab that teaches the same confinement on a small example of its own | Resource manager, `procmgr_ability`, SLM security types, `secpolgenerate` and an enforced policy | [docs/CODELAB.md](docs/CODELAB.md), `docs/codelab/` | Every step run on QNX: `results/codelab.log` |
 
@@ -79,7 +79,9 @@ Why each piece is built the way it is: [DECISIONS.md](DECISIONS.md). The rules e
 
 ## Build and run
 
-**Versions.** QNX SDP 8.0 (8.0.6 update, kernel build 2026/10/30) with the free non-commercial license; target QNX OS 8.0 x86_64 in QEMU; host Linux, or WSL 2 Ubuntu 24.04 with the Windows-hosted SDP. Rust: stable and 1.85.1 for the host checks; `nightly-2026-12-10` with `rust-src` for QNX, because upstream Rust's QNX 8.0 target `x86_64-pc-qnx` is tier 3 and its standard library is built from source ([DECISIONS D19](DECISIONS.md)). QEMU with KVM and libvirt's `default` network (`virbr0`, 192.168.122.0/24).
+**Versions.** QNX SDP 8.0 (8.0.6 update, kernel build 2026/10/30) with the free non-commercial license; target QNX OS 8.0 x86_64 in QEMU; host Linux, or WSL 2 Ubuntu 24.04 with the Windows-hosted SDP. Rust for QNX: the SDP's Rust package (rustc 1.85.1 with its standard library for `x86_64-pc-nto-qnx800`, package version 0.0.1.00019T202507091119L). It has no cargo, so, as QNX's documentation says, it is linked into rustup as a custom toolchain, `qnx800`, and rustup drives it with the cargo of its stable channel (1.100.1). With the Windows-hosted SDP that cargo runs on Windows, which also needs the MSVC build tools for build scripts ([DECISIONS D19](DECISIONS.md)). Rust for the host checks: stable 1.100.1 and 1.85.1, and `nightly-2026-12-10` for Miri and fuzzing only. QEMU with KVM and libvirt's `default` network (`virbr0`, 192.168.122.0/24).
+
+Once, link QNX's Rust package into rustup on the host the SDP is installed for: `rustup toolchain link qnx800 <SDP>\host\win64\x86_64\usr` with rustup for Windows, or `<SDP>/host/linux/x86_64/usr` with a Linux-hosted SDP.
 
 ```sh
 source ~/qnx800/qnxsdp-env.sh      # or on WSL: export QNX_SDP_WINDOWS=/mnt/c/Users/<you>/qnx800
@@ -100,7 +102,7 @@ Target tests run on an image without the security policy, which allows only what
 | Host tests on stable and 1.85.1 | `scripts/check.sh` | 203 passed: uptane-core 148 (57 unit, 91 integration), updater 44 (24 unit, 20 end-to-end over HTTP), keelson-ffi 3, keelson-repo 8 | run on every commit |
 | Miri on the only `unsafe` code | `scripts/check.sh` | pass | run on every commit |
 | `cargo deny`, `cargo audit` | `scripts/check.sh` | licenses, bans, sources and advisories ok; 0 vulnerabilities in 34 crates | run on every commit |
-| Tests on QNX OS 8.0 x86_64 | `scripts/qnx-test.sh` | 203 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
+| Tests on QNX OS 8.0 x86_64, built by QNX's rustc 1.85.1 | `scripts/qnx-test.sh` | 203 passed, 0 failed | [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
 | Interop with aktualizr's `uptane-generator` | `scripts/interop-generate.sh`, then the tests | 9 tests: the generator's install, Root rotation and delegation approved; its compromised Director, wrong hardware, doubled ECU, expired, older and mixed files refused. Part of the counts above, on the host and on QNX | [DECISIONS D29](DECISIONS.md), [results/qnx-tests-x86_64.log](results/qnx-tests-x86_64.log) |
 | The demo, under the enforced policy | `demo/run-all.sh` | 6 attacks refused, broken update rolled back, 2 updates installed; a signed manifest verified after every step | [results/qnx-demo-timeline.log](results/qnx-demo-timeline.log) |
 | The policy refuses root | `demo/policy-check.sh` | `Operation not permitted` | [results/qnx-policy-check.log](results/qnx-policy-check.log) |
@@ -124,7 +126,7 @@ Target tests run on an image without the security policy, which allows only what
 - **Saved state is trusted like a disk.** Planted keys are refused, but whoever can write the agent's state directory could replay its older genuine files, or delete the saved Roots so that rotated-out keys verify again (D26, D27); production would use tamper-resistant storage.
 - **The launcher shares the service's account.** Code running inside an approved image can stall its own restart, for example by stopping the launcher, and so keep later updates from starting. Closing that needs a supervisor in another account or security type, such as SLM with a restart interface a non-root agent may use (D25).
 - **The policy is generated, not hand-written.** It allows what the demo did; test binaries need an image without it (D28).
-- **Rust toolchain.** QNX's own Rust package was not installed (it needs a Software Center sign-in); the build uses upstream nightly Rust with the same source (D19).
+- **Rust toolchain.** QNX's Rust package ships rustc and its standard library but no cargo; the cargo that drives it comes from rustup's stable channel (1.100.1), newer than QNX's rustc 1.85.1, as rustup arranges for a custom toolchain (D19).
 - **Review.** The code was reviewed by a separate reviewer that did not write it, in four rounds (D27, D30); no automated red-team tool was run.
 - **QNX license.** Built with the free non-commercial QNX SDP 8.0 license; a product would need a commercial license.
 
@@ -135,12 +137,14 @@ What this project builds on. `cargo deny list` prints every crate in the build w
 | Source | Author | Version | URL | License | Used for |
 |---|---|---|---|---|---|
 | QNX SDP 8.0 (compilers, `mkqnximage`, SLM, secpol tools, Valgrind) | BlackBerry QNX | 8.0 with the 8.0.6 update, installed 2026-12-11 | https://www.qnx.com/products/everywhere/ | QNX non-commercial license | Target OS, toolchain, image, tools; nothing from it is in this repository |
+| QNX SDP 8.0 Tools - Rust toolchain (Windows 64-bit) | BlackBerry QNX | 0.0.1.00019T202507091119L (rustc 1.85.1-dev, "8.0 Build 19" of July 9, 2025), installed 2026-12-14 | https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/r/rust-host.html | QNX non-commercial license | Compiles all the Rust that runs on QNX, with its standard library; nothing from it is in this repository |
 | ed25519-dalek | dalek-cryptography contributors | 3.0.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Ed25519 signatures |
 | curve25519-dalek | dalek-cryptography contributors | 5.1.0 | https://github.com/dalek-cryptography/curve25519-dalek | BSD-3-Clause | Curve arithmetic under ed25519-dalek |
 | sha2 | RustCrypto developers | 0.11.0 | https://github.com/RustCrypto/hashes | MIT or Apache-2.0 | SHA-256 and SHA-512 |
 | serde_json | serde-rs contributors | 1.0.157 | https://github.com/serde-rs/json | MIT or Apache-2.0 | JSON parsing |
 | libfuzzer-sys | Rust fuzz project | 0.4 | https://github.com/rust-fuzz/libfuzzer | MIT or Apache-2.0 | Fuzz targets only |
-| Rust toolchains | Rust project | stable 1.100.1, 1.85.1, nightly-2026-12-10 | https://www.rust-lang.org/ | MIT or Apache-2.0 | Build, Clippy, Miri |
+| Rust toolchains | Rust project | stable 1.100.1, 1.85.1, nightly-2026-12-10; rustup 1.29.3 on Windows | https://www.rust-lang.org/ | MIT or Apache-2.0 | Host build, Clippy, Miri, fuzzing; stable's cargo also drives QNX's rustc |
+| Visual Studio 2022 Build Tools (MSVC linker) | Microsoft | MSVC 14.44 | https://visualstudio.microsoft.com/downloads/ | Microsoft Visual Studio license terms | Links the build scripts and procedural macros that QNX's Windows-hosted rustc compiles; not distributed here |
 | QEMU | QEMU project | 8.2.2 (Ubuntu) | https://www.qemu.org/ | GPL-2.0 | Runs QNX on the host; not distributed here |
 | clang-tidy, cppcheck | LLVM project; Cppcheck team | 18.1.3; 2.13.0 | https://clang.llvm.org/extra/clang-tidy/, https://cppcheck.sourceforge.io/ | Apache-2.0 with LLVM exception; GPL-3.0 | C static analysis; not distributed here |
 | Uptane Standard for Design and Implementation | Uptane (IEEE-ISTO 6100) | 2.1.0 | https://uptane.org/docs/2.1.0/standard/uptane-standard | Community Specification License 1.0 | The verification procedure |

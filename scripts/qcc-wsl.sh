@@ -1,7 +1,8 @@
 #!/bin/bash
-# Linker for Rust's x86_64-pc-qnx target when building in WSL against a Windows-hosted QNX SDP.
-# rustc passes absolute Linux paths; the SDP's qcc.exe needs Windows paths, so each argument that
-# is an absolute path is translated with wslpath. With a Linux-hosted SDP this file is not used.
+# qcc for the C builds (keelsond, the codelab's example) when running in WSL against a
+# Windows-hosted QNX SDP. The scripts pass absolute Linux paths; the SDP's qcc.exe needs Windows
+# paths, so each argument that is an absolute path is translated with wslpath. With a
+# Linux-hosted SDP this file is not used. The Rust build runs on Windows itself (qnx-cargo.sh).
 set -euo pipefail
 
 : "${QNX_SDP_WINDOWS:?set QNX_SDP_WINDOWS to the SDP as seen from WSL, for example /mnt/c/Users/<you>/qnx800}"

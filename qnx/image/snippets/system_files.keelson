@@ -3,7 +3,7 @@
 # factory provisions (keelson-repo demo writes them). The agent can read the
 # anchors but never change them. The ECU's private key, which signs its version
 # manifests, is readable by the agent's account alone (DECISIONS D30).
-[uid=0 gid=0 perms=0755] bin/keelsond=../../target/x86_64-pc-qnx/release/keelsond
+[uid=0 gid=0 perms=0755] bin/keelsond=../../target/qnx/x86_64-pc-nto-qnx800/release/keelsond
 [uid=0 gid=0 perms=0755] bin/keelson-launch=../image/keelson-launch
 [uid=0 gid=0 dperms=0755 type=dir] etc/keelson
 [uid=0 gid=0 perms=0444] etc/keelson/config.json=../../target/demo/vehicle/config.json
