@@ -5,14 +5,17 @@
 # the structure ends in four padding bytes that std does not zero, and Memcheck
 # reports them as uninitialised when the call goes out through MsgSendv. The
 # report comes from std, not from this repository, and the padding carries no
-# value. Each entry matches only that std function.
+# value. Each entry matches only that std function. The trailing * matches the
+# symbol in both Rust manglings: v0, as upstream nightly builds it, and legacy
+# with a hash suffix (..set_read_timeout17h<hash>E), as QNX's Rust package
+# builds its standard library.
 {
    rust-std-set-read-timeout-padding
    Memcheck:Param
    MsgSendv(siov[1])
    fun:MsgSendv
    fun:setsockopt
-   fun:*TcpStream16set_read_timeout
+   fun:*TcpStream16set_read_timeout*
 }
 {
    rust-std-set-write-timeout-padding
@@ -20,5 +23,5 @@
    MsgSendv(siov[1])
    fun:MsgSendv
    fun:setsockopt
-   fun:*TcpStream17set_write_timeout
+   fun:*TcpStream17set_write_timeout*
 }
