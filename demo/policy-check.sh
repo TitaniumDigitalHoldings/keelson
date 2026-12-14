@@ -11,6 +11,7 @@ car() { scripts/vm.sh ssh "$@"; }
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: demo/policy-check.sh"
     echo "target: $(car uname -a)"
     echo "image policy: $(sed -n "s/^OPT_SECPOL='\(.*\)'$/\1/p" qnx/vm/local/options)"
     echo

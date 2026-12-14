@@ -36,6 +36,7 @@ car 'UBSAN_OPTIONS=print_stacktrace=1 /data/sanitizers/keelsond-sanitized -u 61 
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: scripts/qnx-sanitizers.sh"
     echo "target: $(car uname -a)"
     echo "build: qcc -fsanitize=undefined -fno-sanitize-recover=all"
     echo

@@ -65,6 +65,7 @@ cp "$key.pub" "$work/vm/ssh-ident.pub"
     trap 'status=$?; shutdown_vm; exit $status' EXIT
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: scripts/codelab-check.sh"
 
     step "Step 1: build greeter"
     shown "qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c"

@@ -34,6 +34,7 @@ scripts/vm.sh push "$work/launch" "$work/exits" "$work/stays" /data/launcher-che
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: scripts/qnx-launcher-check.sh"
     echo "target: $(car uname -a)"
     echo
     car 'd=/data/launcher-check

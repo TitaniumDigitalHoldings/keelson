@@ -30,6 +30,7 @@ cp "$step"/director/*.json corpus/canonical_json/
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: scripts/fuzz.sh${1:+ $1}"
     echo "rustc: $(rustc "+$toolchain" --version)"
     echo "seconds per target: $seconds"
 } > "$log"

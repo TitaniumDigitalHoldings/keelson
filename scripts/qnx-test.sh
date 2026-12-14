@@ -29,6 +29,7 @@ mkdir -p results
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: scripts/qnx-test.sh"
     echo "target: $(scripts/vm.sh ssh uname -a)"
     scripts/qnx-cargo.sh --versions
     for binary in "${binaries[@]}"; do

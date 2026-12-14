@@ -29,6 +29,7 @@ car 'for i in $(seq 1 60); do [ -e /dev/ota ] && break; sleep 1; done
 {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (uncommitted changes)')"
+    echo "command: scripts/qnx-valgrind.sh"
     echo "target: $(car uname -a)"
     echo
     car cat /data/valgrind-keelsond.log
