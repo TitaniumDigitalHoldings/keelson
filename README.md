@@ -2,7 +2,7 @@
 
 > Draft, 2026-12-11. The owner reads the voice of this README before the repository goes public.
 
-A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard, in Rust; installs an approved image into the free slot of an A/B pair; and rolls back on its own if the new software does not prove itself healthy. After every check it sends the carmaker a signed report of what it runs and which attack it refused. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy, and its verifier is tested against repositories built by aktualizr's own tool, the Uptane project's reference client.
+A car's update client has one job that matters more than any other: refuse anything the carmaker did not approve for that exact part of that exact car, even when the update server or one of its signing keys has been stolen. Keelson does that on QNX OS 8.0. It implements Uptane, the automotive industry's update-security standard: an update must be approved by both of Uptane's repositories, the Director and the Image repository, so one stolen server or key is not enough. On QNX it refuses six attacks and names each one: rollback, freeze, mix-and-match, endless data, and arbitrary software twice (from stolen Director keys, and from a file swapped on a mirror). It is written in Rust and compiled by QNX's own toolchain, the SDP 8.0 Rust package (rustc 1.85.1 for `x86_64-pc-nto-qnx800`); 203 tests pass on the target. It installs an approved image into the free slot of an A/B pair, and rolls back on its own if the new software does not prove itself healthy. After every check it sends the carmaker a signed report of what it runs and which attack it refused. It runs as a QNX resource manager, `/dev/ota`, under QNX's System Launch and Monitor and an enforced QNX security policy, and its verifier is tested against repositories built by aktualizr's own tool, the Uptane project's reference client.
 
 **For a quick read:** [docs/PROJECT-GUIDE.pdf](docs/PROJECT-GUIDE.pdf), the project in ten pages. **To learn the QNX side by doing it:** the codelab [docs/CODELAB.md](docs/CODELAB.md) (also as [docs/CODELAB.pdf](docs/CODELAB.pdf)), "Confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record".
 
@@ -10,14 +10,14 @@ A car's update client has one job that matters more than any other: refuse anyth
 
 Everything below ran on **QNX OS 8.0, x86_64, in QEMU 8.2 with KVM** (QNX SDP 8.0 with the 8.0.6 update, installed 2026-12-11; the kernel reports `QNX 8.0.0 2026/10/30`). Each line names the files and the log that proves it.
 
-In the video ([docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)):
-- 0:04 an attack refused;
-- 0:12 the QNX OS 8.0 version, target and toolchain;
-- 0:33 an update installed and confirmed;
-- 0:55 to 1:40 six attacks refused;
-- 1:40 a live failure and the automatic rollback;
-- 2:11 the security policy refusing root;
-- 2:22 the test results on QNX.
+In the video (2:53; [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)). It opens (0:00 to 0:07) and closes (2:39 to 2:48) with AI-generated scenes; everything between them runs live on QNX:
+- 0:09 an attack refused (the refusal is on screen at 0:14);
+- 0:17 the QNX OS 8.0 version (`uname -a` on the car), target and toolchain; 0:25 the agent built for QNX; 0:35 `cat /dev/ota` on the car;
+- 0:38 an update installed and confirmed;
+- 0:56 to 1:39 six attacks refused;
+- 1:39 a live failure and the automatic rollback (`ROLLED BACK` at 2:07);
+- 2:10 the security policy refusing root (`Operation not permitted` at 2:12);
+- 2:18 the architecture, and at 2:27 the test results on QNX.
 
 | What | QNX technology | Files | Proof |
 |---|---|---|---|
