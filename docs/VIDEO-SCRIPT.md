@@ -1,6 +1,6 @@
 # Demo video: timed shot list (final, 2:54)
 
-Everything shown runs live on QNX OS 8.0, x86_64, in QEMU with KVM; nothing is mocked, and the live failure and recovery stay in. No music, no logos, no third-party marks; the only text cards are plain type. The assembly places every shot and line at exactly these times, so the video's timestamps are known before it is recorded.
+Between the opening and the closing, everything shown runs live on QNX OS 8.0, x86_64, in QEMU with KVM; nothing is mocked, and the live failure and recovery stay in. No music, no logos, no third-party marks; the only text cards are plain type. The assembly places every shot and line at exactly these times, so the video's timestamps are known before it is recorded.
 
 **Screen.** One terminal window, split in two. Left: the car, a shell on QNX following the service's output (`scripts/vm.sh ssh tail -f /data/dashboard/dashboard.log`). Right: the host, where `demo/run-step.sh` points the server at a step, asks the car to check, prints what the car says on `/dev/ota`, and checks the signed report the car sends back. For shot S07 the right pane is zoomed to the full window.
 

@@ -79,4 +79,4 @@ QNX SDP 8.0 (8.0.6 update) and its Rust toolchain (rustc 1.85.1), QNX OS 8.0, Ru
 
 Built with an AI-native process in which every change is reviewed and tested against real use.
 
-Narration: the creator's own voice, generated with AI from his recordings.
+The opening and closing scenes and the narration were generated with AI; everything between them is the project running live on QNX.
