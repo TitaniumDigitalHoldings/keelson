@@ -1,5 +1,5 @@
 date: 2026-12-14T20:47:21Z
-commit: b851c3f
+commit: 9acb3bc
 command: scripts/qnx-test.sh
 target: QNX qnxvm 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 rustc: rustc 1.85.1-dev, target x86_64-pc-nto-qnx800

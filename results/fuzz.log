@@ -1,5 +1,5 @@
 date: 2026-12-14T20:45:40Z
-commit: b851c3f
+commit: 9acb3bc
 command: scripts/fuzz.sh
 rustc: rustc 1.102.0-nightly (4d56d8a17 2026-12-09)
 seconds per target: 900

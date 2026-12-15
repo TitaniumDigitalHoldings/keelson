@@ -5,7 +5,7 @@
 - **Bonus:** every entry is considered for Best use of QNX-specific Technologies without opting in; the features, with their files, are under "Best use of QNX-specific technologies" below.
 - **Best Codelab/Tutorial URL:** the public repository's `docs/CODELAB.md`, "Confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record". It is also there as `docs/CODELAB.pdf`.
 - **Video:** the YouTube link, once it is uploaded.
-- **Repository:** the public repository's URL.
+- **Repository:** https://github.com/TitaniumDigitalHoldings/keelson
 - **Project guide for judges:** `docs/PROJECT-GUIDE.pdf`, ten pages.
 
 **Tagline (elevator pitch):** An update agent for cars on QNX, in Rust built by QNX's own toolchain, that checks every update against Uptane's Director and Image repositories and refuses six named attacks.
