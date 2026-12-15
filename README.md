@@ -159,4 +159,4 @@ Apache-2.0: see [LICENSE](LICENSE). Why this license: DECISIONS D15.
 
 ## AI disclosure
 
-Built with an AI-native process.
+Built with an AI-native process in which every change is reviewed and tested against real use.
