@@ -77,6 +77,6 @@ QNX's message-passing design makes privilege separation natural. The update logi
 
 QNX SDP 8.0 (8.0.6 update) and its Rust toolchain (rustc 1.85.1), QNX OS 8.0, Rust, C, QEMU, Uptane 2.1.0, aktualizr's uptane-generator (for tests).
 
-AI disclosure: built with an AI-native process; the narration voice was generated with AI.
+AI disclosure: built with an AI-native process.
 
 Narration: the creator's own voice, generated with AI from his recordings.
