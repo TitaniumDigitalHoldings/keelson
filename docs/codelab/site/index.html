@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keelson codelab: confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record</title>
+<meta name="description" content="Drop root with procmgr_ability, run it under SLM as its own type, and enforce a policy QNX records for you.">
+<meta property="og:title" content="Keelson codelab: confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record">
+<meta property="og:description" content="Drop root with procmgr_ability, run it under SLM as its own type, and enforce a policy QNX records for you.">
+<meta name="theme-color" content="#181c1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23181c1e'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23ff443a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=block" rel="stylesheet">
+<link rel="stylesheet" href="assets/codelab.css">
+</head>
+<body>
+<div class="topline" aria-hidden="true"></div>
+<div class="topbar" aria-hidden="true"><span class="tn">Keelson</span><span class="ts"></span><span class="tc"></span></div>
+<section class="print-cover" aria-hidden="true">
+<div class="glow" style="background: radial-gradient(ellipse 60% 60% at 50% 82%, rgba(255,68,58,0.24), rgba(255,68,58,0) 70%);"></div>
+<svg class="deco" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+  <defs><radialGradient id="fade" cx="50%" cy="72%" r="65%"><stop offset="0" stop-color="#ff443a" stop-opacity="0.55"/><stop offset="1" stop-color="#ff443a" stop-opacity="0"/></radialGradient></defs>
+  <g fill="none" stroke="url(#fade)" stroke-width="1.2" opacity="0.55"><path d="M-20 60 C 300 60, 420 478, 640 510" />
+<path d="M1300 60 C 980 60, 860 478, 640 510" />
+<path d="M-20 150 C 300 150, 420 492, 640 520" />
+<path d="M1300 150 C 980 150, 860 492, 640 520" />
+<path d="M-20 250 C 300 250, 420 506, 640 530" />
+<path d="M1300 250 C 980 250, 860 506, 640 530" />
+<path d="M-20 360 C 300 360, 420 520, 640 540" />
+<path d="M1300 360 C 980 360, 860 520, 640 540" />
+<path d="M-20 470 C 300 470, 420 534, 640 550" />
+<path d="M1300 470 C 980 470, 860 534, 640 550" />
+<path d="M-20 580 C 300 580, 420 548, 640 560" />
+<path d="M1300 580 C 980 580, 860 548, 640 560" />
+<path d="M-20 680 C 300 680, 420 562, 640 570" />
+<path d="M1300 680 C 980 680, 860 562, 640 570" /></g>
+</svg>
+<div class="pc-eyebrow"><span class="dot"></span>Codelab  ·  QNX OS 8.0</div>
+<div class="pc-title">Confine a QNX service</div>
+<svg class="swoosh" width="520" height="40" viewBox="0 0 520 40">
+  <defs>
+    <linearGradient id="sg520" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#ff443a"/><stop offset="0.75" stop-color="#ff443a"/><stop offset="1" stop-color="#ff443a" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="sf520" x="-10%" y="-80%" width="120%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
+  </defs>
+  <path d="M10 28 C 130.0 10, 312.0 12, 516 10 C 312.0 15, 156.0 18, 16 35 Z" fill="url(#sg520)" filter="url(#sf520)" opacity="0.75"/>
+  <path d="M10 28 C 130.0 10, 312.0 12, 516 10 C 312.0 15, 156.0 18, 16 35 Z" fill="url(#sg520)"/>
+</svg>
+<div class="pc-sub">Drop root with procmgr_ability, run it under SLM as its own type, and enforce a policy QNX records for you.</div>
+<div class="pc-hero"><div class="term"><div class="bar"><span class="lbl">Root, refused by the policy</span><span class="src">results/codelab.log, Step 6</span></div><div class="scr"><div class="ln c">cat /dev/greeting</div><div class="ln o">hello from greeter, pid 106509, running as uid 70</div><div class="ln c">id; kill -s TERM 106509</div><div class="ln o">uid=0(root) gid=0(root) groups=0(root)</div><div class="ln h">sh: kill: 106509: Operation not permitted</div><div class="ln c">cat /dev/greeting</div><div class="ln h">hello from greeter, pid 106509, running as uid 70</div><div class="ln n">Same process, still serving. The policy speaks about types, not user IDs.</div></div></div></div>
+<div class="pc-foot"><b>Titanium Digital Holdings</b><span>Built on QNX OS 8.0</span></div>
+</section>
+<header class="cover">
+<div class="glow" style="background: radial-gradient(ellipse 60% 60% at 50% 100%, rgba(255,68,58,0.22), rgba(255,68,58,0) 70%);"></div>
+<svg class="deco" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+  <defs><radialGradient id="fade" cx="50%" cy="72%" r="65%"><stop offset="0" stop-color="#ff443a" stop-opacity="0.55"/><stop offset="1" stop-color="#ff443a" stop-opacity="0"/></radialGradient></defs>
+  <g fill="none" stroke="url(#fade)" stroke-width="1.2" opacity="0.55"><path d="M-20 60 C 300 60, 420 478, 640 510" />
+<path d="M1300 60 C 980 60, 860 478, 640 510" />
+<path d="M-20 150 C 300 150, 420 492, 640 520" />
+<path d="M1300 150 C 980 150, 860 492, 640 520" />
+<path d="M-20 250 C 300 250, 420 506, 640 530" />
+<path d="M1300 250 C 980 250, 860 506, 640 530" />
+<path d="M-20 360 C 300 360, 420 520, 640 540" />
+<path d="M1300 360 C 980 360, 860 520, 640 540" />
+<path d="M-20 470 C 300 470, 420 534, 640 550" />
+<path d="M1300 470 C 980 470, 860 534, 640 550" />
+<path d="M-20 580 C 300 580, 420 548, 640 560" />
+<path d="M1300 580 C 980 580, 860 548, 640 560" />
+<path d="M-20 680 C 300 680, 420 562, 640 570" />
+<path d="M1300 680 C 980 680, 860 562, 640 570" /></g>
+</svg>
+<div class="eyebrow"><span class="dot"></span>Codelab  ·  QNX OS 8.0</div>
+<h1>Confine a QNX service</h1>
+<svg class="swoosh" width="560" height="40" aria-hidden="true" viewBox="0 0 560 40">
+  <defs>
+    <linearGradient id="sg560" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#ff443a"/><stop offset="0.75" stop-color="#ff443a"/><stop offset="1" stop-color="#ff443a" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="sf560" x="-10%" y="-80%" width="120%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
+  </defs>
+  <path d="M10 28 C 140.0 10, 336.0 12, 556 10 C 336.0 15, 168.0 18, 16 35 Z" fill="url(#sg560)" filter="url(#sf560)" opacity="0.75"/>
+  <path d="M10 28 C 140.0 10, 336.0 12, 556 10 C 336.0 15, 168.0 18, 16 35 Z" fill="url(#sg560)"/>
+</svg>
+<p class="sub">Drop root with procmgr_ability, run it under SLM as its own type, and enforce a policy QNX records for you.</p>
+<div class="meta"><span class="m"><b>Time</b>about 40 minutes</span><span class="m"><b>Level</b>Some C, no QNX needed</span><span class="m"><b>Tested on</b>QNX OS 8.0 x86_64 in QEMU</span><span class="m"><b>Checked by</b>scripts/codelab-check.sh</span></div>
+<div class="cta"><a class="btn solid" href="#step-1">Start at step 1</a><a class="btn ghost" href="https://github.com/TitaniumDigitalHoldings/keelson" target="_blank" rel="noopener">The repository</a><a class="btn ghost" href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/docs/CODELAB.md" target="_blank" rel="noopener">Plain Markdown version</a></div>
+<div class="hero"><div class="term"><div class="bar"><span class="lbl">Root, refused by the policy</span><span class="src">results/codelab.log, Step 6</span></div><div class="scr"><div class="ln c">cat /dev/greeting</div><div class="ln o">hello from greeter, pid 106509, running as uid 70</div><div class="ln c">id; kill -s TERM 106509</div><div class="ln o">uid=0(root) gid=0(root) groups=0(root)</div><div class="ln h">sh: kill: 106509: Operation not permitted</div><div class="ln c">cat /dev/greeting</div><div class="ln h">hello from greeter, pid 106509, running as uid 70</div><div class="ln n">Same process, still serving. The policy speaks about types, not user IDs.</div></div></div></div>
+</header>
+<div class="layout">
+<nav class="rail" aria-label="Codelab progress"><div class="rt">Before you start</div><ol><li><a href="#what-you-will-do"><span class="dotn"><i></i></span><span>What you will do</span></a></li><li><a href="#what-you-will-learn"><span class="dotn"><i></i></span><span>What you will learn</span></a></li><li><a href="#what-you-need"><span class="dotn"><i></i></span><span>What you need</span></a></li><li><a href="#how-this-codelab-was-tested"><span class="dotn"><i></i></span><span>How this codelab was tested</span></a></li><li><a href="#the-big-picture"><span class="dotn"><i></i></span><span>The big picture</span></a></li><li><a href="#set-up-a-working-directory"><span class="dotn"><i></i></span><span>Set up a working directory</span></a></li></ol><div class="rt">6 steps</div><ol class="steps"><span class="fill"></span><li><a href="#step-1"><span class="n">1</span><span>A resource manager that gives up root</span></a></li><li><a href="#step-2"><span class="n">2</span><span>An image with an account, an SLM component, and a policy recorder</span></a></li><li><a href="#step-3"><span class="n">3</span><span>Boot it, and use the service the way it will be used</span></a></li><li><a href="#step-4"><span class="n">4</span><span>Save what was recorded</span></a></li><li><a href="#step-5"><span class="n">5</span><span>An image that enforces the policy</span></a></li><li><a href="#step-6"><span class="n">6</span><span>Boot it, and try to break the rules</span></a></li></ol><div class="rt">After the steps</div><ol><li><a href="#troubleshooting"><span class="dotn"><i></i></span><span>Troubleshooting</span></a></li><li><a href="#what-you-built-and-where-to-go-next"><span class="dotn"><i></i></span><span>What you built, and where to go next</span></a></li><li><a href="#appendix-1"><span class="dotn"><i></i></span><span>The full source: greeter.c</span></a></li><li><a href="#appendix-2"><span class="dotn"><i></i></span><span>The test run: results/codelab.log</span></a></li></ol><div class="pct">Steps done: <b>0 of 6</b></div></nav>
+<main>
+<div class="intro"><div class="eyebrow"><span class="dot"></span>Keelson codelab</div><h2 class="doc-h1" style="margin:12px 0 16px;font-size:clamp(24px,3.6vw,32px);line-height:1.2;color:#fbf8f4">Codelab: confine a QNX 8.0 service with procmgr_ability, SLM and a security policy you record</h2><p><em>Also as a printable PDF, with the full source of greeter.c and the test run's log: <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/docs/CODELAB.pdf" target="_blank" rel="noopener">CODELAB.pdf</a>.</em></p>
+<div class="glance">
+<ul>
+<li><strong>Time to complete:</strong> about 40 minutes, most of it waiting for images to build.</li>
+<li><strong>Level:</strong> beginner to intermediate. You can read C; no QNX experience needed.</li>
+<li><strong>Tested on:</strong> QNX OS 8.0 x86_64 (kernel build 2026/10/30) in QEMU with KVM, QNX SDP 8.0 with the 8.0.6 update, on a WSL 2 Ubuntu 24.04 host.</li>
+</ul>
+</div>
+</div>
+<section class="sec" id="what-you-will-do" data-title="What you will do"><div class="eyebrow"><span class="dot"></span>Before you start</div><h2>What you will do</h2>
+<p>Write a small QNX resource manager in C, <code>greeter</code>, which serves <code>/dev/greeting</code>. Then confine it in layers:</p>
+<ol>
+<li>It gives up root, and locks root's abilities, as soon as it has attached its path.</li>
+<li>QNX's System Launch and Monitor (SLM) starts it under its own account and its own security type.</li>
+<li>QNX's policy generator records exactly what that type needs, and a second image enforces the recording.</li>
+</ol>
+<p>At the end, even root on the target cannot stop the service, and <code>greeter</code> cannot do anything it did not do while the policy was recorded.</p>
+<p><strong>Why it matters.</strong> On QNX, a service that keeps root keeps every ability: spawning, mapping physical memory, attaching any path. If anything in it is ever exploited, all of that goes with it. QNX 8.0 lets you take those abilities away one by one (<code>procmgr_ability</code>), and confine a whole class of processes by type (security policies). You do not have to guess what to allow: <code>secpolgenerate</code> watches the system run and writes the policy down.</p>
+</section><section class="sec" id="what-you-will-learn" data-title="What you will learn"><div class="eyebrow"><span class="dot"></span>Before you start</div><h2>What you will learn</h2>
+<ul>
+<li>How a <code>read()</code> of a path becomes a QNX message to the resource manager that attached it.</li>
+<li>Why a service attaches its path as root and then gives root up, and how <code>procmgr_ability</code> denies and locks the root domain for good.</li>
+<li>How SLM starts a service under its own account and its own security type.</li>
+<li>How <code>secpolgenerate</code> records least privilege from real use, and how to read the rules it writes.</li>
+<li>How an enforced policy refuses even root, because it speaks about types, not user IDs.</li>
+</ul>
+</section><section class="sec" id="what-you-need" data-title="What you need"><div class="eyebrow"><span class="dot"></span>Before you start</div><h2>What you need</h2>
+<ul>
+<li>QNX SDP 8.0, with the free non-commercial license, and its environment sourced: <code>source ~/qnx800/qnxsdp-env.sh</code>.</li>
+<li>A Linux host, or WSL 2, with QEMU and KVM, and libvirt's <code>default</code> network. That is the bridge <code>virbr0</code> on 192.168.122.0/24.</li>
+<li>An ssh key pair. This codelab uses <code>~/.ssh/id_ed25519</code>.</li>
+</ul>
+</section><section class="sec" id="how-this-codelab-was-tested" data-title="How this codelab was tested"><div class="eyebrow"><span class="dot"></span>Before you start</div><h2>How this codelab was tested</h2>
+<ul>
+<li><a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/scripts/codelab-check.sh" target="_blank" rel="noopener"><code>scripts/codelab-check.sh</code></a> in this repository runs every step below, in order, on QNX OS 8.0 x86_64 in QEMU with KVM, on a VM of its own (192.168.122.21).</li>
+<li>The host was WSL 2 Ubuntu 24.04 with the Windows-hosted SDP 8.0.</li>
+<li>Its output is <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, recorded from commit 9acb3bc. Every expected output below is copied from it, and each says which &quot;Step&quot; section of the log it comes from.</li>
+<li>The only differences from the commands shown: the script passes a copy of its own VM key to <code>--ssh-ident</code>, and adds <code>--noprompt --force</code> so <code>mkqnximage</code> does not stop to ask.</li>
+<li>The source files are in <a href="https://github.com/TitaniumDigitalHoldings/keelson/tree/main/docs/codelab" target="_blank" rel="noopener"><code>docs/codelab/</code></a>.</li>
+</ul>
+</section><section class="sec" id="the-big-picture" data-title="The big picture"><div class="eyebrow"><span class="dot"></span>Before you start</div><h2>The big picture</h2>
+<figure class="diagram" aria-label="On the host, qcc builds greeter.c and four image snippets describe its account, its file and its SLM component. Image 1, built with --secpol=develop: SLM starts greeter as type greeter_t, greeter attaches /dev/greeting and drops root to uid 70, and secpolgenerate records what each type uses. The recording is saved as greeter.secpol. Image 2, built with --secpol=secure and that policy: greeter still serves /dev/greeting as uid 70, and root&#x27;s kill is refused with Operation not permitted."><div class="arch"><div class="t">From build to an enforced policy</div>
+<div class="zone"><div class="zt">Host: Linux or WSL 2, with QNX SDP 8.0</div>
+  <div class="row"><div class="box"><b>greeter.c</b><br>a resource manager, built with <span class="m">qcc</span></div>
+  <div class="box"><b>~/greeter/image</b><br>account 70, the program, an SLM component</div></div>
+</div>
+<div class="flow"><span>&#8595; mkqnximage --secpol=develop</span></div>
+<div class="zone q"><div class="zt">Image 1: QNX OS 8.0, recording</div>
+  <div class="row"><div class="box"><b>SLM</b><br>starts greeter as type <span class="m">greeter_t</span></div>
+  <div class="box hot"><b>greeter</b><br>attaches <span class="m">/dev/greeting</span>, then drops root to uid 70</div>
+  <div class="box"><b>secpolgenerate</b><br>writes down what each type uses</div></div>
+</div>
+<div class="flow"><span>&#8595; save it as greeter.secpol, then mkqnximage --secpol=secure</span></div>
+<div class="zone q"><div class="zt">Image 2: QNX OS 8.0, enforcing</div>
+  <div class="row"><div class="box hot"><b>greeter</b>, uid 70<br>still serves <span class="m">/dev/greeting</span></div>
+  <div class="box"><b>root's shell</b><br><span class="m">kill -s TERM</span>: Operation not permitted</div></div>
+</div></div></figure>
+</section><section class="sec" id="set-up-a-working-directory" data-title="Set up a working directory"><div class="eyebrow"><span class="dot"></span>Before you start</div><h2>Set up a working directory</h2>
+<div class="card cmd" data-copy="mkdir -p ~/greeter/image/snippets ~/greeter/vm
+cd ~/greeter"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>mkdir -p ~/greeter/image/snippets ~/greeter/vm</span><span class="ln c"><span class="p">$ </span>cd ~/greeter</span></pre></div><p><code>greeter.c</code> goes in <code>~/greeter</code>, the image customisation in <code>~/greeter/image</code>, and the virtual machine in <code>~/greeter/vm</code>.</p>
+</section><section class="step" id="step-1" data-title="Step 1: A resource manager that gives up root"><div class="sh"><span class="badge">1</span><div><div class="of">Step 1 of 6</div><h2>A resource manager that gives up root</h2></div></div>
+<p>Copy <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/docs/codelab/greeter.c" target="_blank" rel="noopener"><code>codelab/greeter.c</code></a> into <code>~/greeter</code>. It is about 150 lines; three parts matter here.</p>
+<p><strong>The read handler.</strong> Every <code>read()</code> of <code>/dev/greeting</code> arrives as a QNX message. The handler answers it with the greeting, starting at the reader's offset:</p>
+<div class="card code" data-copy="static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
+{
+    int rc = iofunc_read_verify(ctp, msg, ocb, NULL);
+    ...
+    SETIOV(ctp-&gt;iov, greeting + offset, nbytes);
+    ocb-&gt;offset += (off_t)nbytes;
+    return _RESMGR_NPARTS(1);
+}"><div class="bar"><span class="lbl">C</span><button class="copy" type="button" aria-label="Copy the code"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)</span><span class="ln">{</span><span class="ln">    int rc = iofunc_read_verify(ctp, msg, ocb, NULL);</span><span class="ln">    ...</span><span class="ln">    SETIOV(ctp-&gt;iov, greeting + offset, nbytes);</span><span class="ln">    ocb-&gt;offset += (off_t)nbytes;</span><span class="ln">    return _RESMGR_NPARTS(1);</span><span class="ln">}</span></pre></div><p><strong>Attach first, then drop root.</strong> Attaching a path name needs the <code>pathspace</code> ability, which root has. So <code>main</code> attaches <code>/dev/greeting</code> first and only then calls <code>drop_root</code>:</p>
+<div class="card code" data-copy="int id = resmgr_attach(dpp, &amp;resmgr_attr, &quot;/dev/greeting&quot;, _FTYPE_ANY, 0, &amp;connect_funcs, &amp;io_funcs,
+                       &amp;greeting_attr);
+...
+if (drop_root((uid_t)uid, (gid_t)gid) == -1) { ... }"><div class="bar"><span class="lbl">C</span><button class="copy" type="button" aria-label="Copy the code"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">int id = resmgr_attach(dpp, &amp;resmgr_attr, &quot;/dev/greeting&quot;, _FTYPE_ANY, 0, &amp;connect_funcs, &amp;io_funcs,</span><span class="ln">                       &amp;greeting_attr);</span><span class="ln">...</span><span class="ln">if (drop_root((uid_t)uid, (gid_t)gid) == -1) { ... }</span></pre></div><p><strong>Dropping root for good.</strong> <code>setuid</code> makes the process an ordinary user. <code>procmgr_ability</code> then denies every ability of the <em>root domain</em>, the set a process gets while it runs as user 0, and locks the decision. <code>PROCMGR_AID_EOL</code> applies the operation to every ability not named before it. So even code that later got this process back to user 0 could use no root ability.</p>
+<div class="card code" data-copy="static int drop_root(uid_t uid, gid_t gid)
+{
+    if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {
+        return -1;
+    }
+    int rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
+    ...
+}"><div class="bar"><span class="lbl">C</span><button class="copy" type="button" aria-label="Copy the code"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">static int drop_root(uid_t uid, gid_t gid)</span><span class="ln">{</span><span class="ln">    if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {</span><span class="ln">        return -1;</span><span class="ln">    }</span><span class="ln">    int rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);</span><span class="ln">    ...</span><span class="ln">}</span></pre></div><p>Build it with the SDP's compiler for x86_64, and check what you built:</p>
+<div class="card cmd" data-copy="qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c
+file greeter"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c</span><span class="ln c"><span class="p">$ </span>file greeter</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln h">greeter: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=c113f575b4783bed725642514633b577, with debug_info, not stripped</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 1&quot;. The BuildID changes with every build.</figcaption></figure>
+<div class="checkpoint"><span class="check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="cb"><div class="cl">Checkpoint 1</div><p>An x86-64 ELF executable whose interpreter is <code>/usr/lib/ldqnx-64.so.2</code>, QNX's dynamic loader: a QNX program, built on your host.</p></div></div>
+</section><section class="step" id="step-2" data-title="Step 2: An image with an account, an SLM component, and a policy recorder"><div class="sh"><span class="badge">2</span><div><div class="of">Step 2 of 6</div><h2>An image with an account, an SLM component, and a policy recorder</h2></div></div>
+<p><code>mkqnximage</code>, the QNX Image Builder in the SDP, adds whatever a directory passed with <code>--extra-dirs</code> holds. Create these files under <code>~/greeter/image</code>, or copy them from <a href="https://github.com/TitaniumDigitalHoldings/keelson/tree/main/docs/codelab/image" target="_blank" rel="noopener"><code>docs/codelab/image/</code></a>. Each snippet file is named after the part of the image it extends.</p>
+<p><code>~/greeter/image/info</code>:</p>
+<div class="card code file" data-copy="DIR_NAME=&quot;Greeter&quot;"><div class="bar"><span class="lbl">File</span><span class="src">docs/codelab/image/info</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">DIR_NAME=&quot;Greeter&quot;</span></pre></div><p><code>~/greeter/image/snippets/passwd_file.greeter</code> and <code>~/greeter/image/snippets/group_file.greeter</code>: an account of its own, user and group 70, that cannot log in.</p>
+<div class="card code file" data-copy="greeter:x:70:70:Greeter service:/:/bin/false"><div class="bar"><span class="lbl">File</span><span class="src">docs/codelab/image/snippets/passwd_file.greeter</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">greeter:x:70:70:Greeter service:/:/bin/false</span></pre></div><div class="card code file" data-copy="greeter::70:"><div class="bar"><span class="lbl">File</span><span class="src">docs/codelab/image/snippets/group_file.greeter</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">greeter::70:</span></pre></div><p><code>~/greeter/image/snippets/system_files.greeter</code>: the program, owned by root, in <code>/system/bin</code>. The path is relative to <code>~/greeter/vm</code>.</p>
+<div class="card code file" data-copy="[uid=0 gid=0 perms=0755] bin/greeter=../greeter"><div class="bar"><span class="lbl">File</span><span class="src">docs/codelab/image/snippets/system_files.greeter</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">[uid=0 gid=0 perms=0755] bin/greeter=../greeter</span></pre></div><p><code>~/greeter/image/snippets/slm.greeter</code>: SLM starts <code>greeter</code> as root (it must attach its path first), passes the account to become, waits until <code>/dev/greeting</code> exists, and restarts it if it dies. <code>SLMTYPE_P(greeter_t)</code> gives the process a security type of its own. That type, not the user ID, is what the policy speaks about.</p>
+<div class="card code file" data-copy="  &lt;SLM:component name=&quot;greeter&quot;&gt;
+    &lt;SLM:depend&gt;root-fs&lt;/SLM:depend&gt;
+    &lt;SLM:command&gt;/system/bin/greeter&lt;/SLM:command&gt;
+    &lt;SLM:args&gt;-u 70 -g 70&lt;/SLM:args&gt;
+    &lt;SLM:waitfor wait=&quot;pathname&quot;&gt;/dev/greeting&lt;/SLM:waitfor&gt;
+    &lt;SLM:repair&gt;restart&lt;/SLM:repair&gt;
+    SLMTYPE_P(greeter_t)
+  &lt;/SLM:component&gt;"><div class="bar"><span class="lbl">File</span><span class="src">docs/codelab/image/snippets/slm.greeter</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">  &lt;SLM:component name=&quot;greeter&quot;&gt;</span><span class="ln">    &lt;SLM:depend&gt;root-fs&lt;/SLM:depend&gt;</span><span class="ln">    &lt;SLM:command&gt;/system/bin/greeter&lt;/SLM:command&gt;</span><span class="ln">    &lt;SLM:args&gt;-u 70 -g 70&lt;/SLM:args&gt;</span><span class="ln">    &lt;SLM:waitfor wait=&quot;pathname&quot;&gt;/dev/greeting&lt;/SLM:waitfor&gt;</span><span class="ln">    &lt;SLM:repair&gt;restart&lt;/SLM:repair&gt;</span><span class="ln">    SLMTYPE_P(greeter_t)</span><span class="ln">  &lt;/SLM:component&gt;</span></pre></div><p>Now build an image whose security policy is in <em>develop</em> mode. In develop mode, QNX's <code>secpolgenerate</code> runs from boot. It allows everything, and writes down every ability, path attachment and channel connection each type uses.</p>
+<div class="card cmd" data-copy="cd ~/greeter/vm
+mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 \
+    --ssh-ident=$HOME/.ssh/id_ed25519.pub --slm=yes \
+    --secpol=develop --policy=none --extra-dirs=../image"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>cd ~/greeter/vm</span><span class="ln c"><span class="p">$ </span>mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 \</span><span class="ln c">    --ssh-ident=$HOME/.ssh/id_ed25519.pub --slm=yes \</span><span class="ln c">    --secpol=develop --policy=none --extra-dirs=../image</span></pre></div><p><code>mkqnximage</code> creates the VM's ssh host keys with <code>ssh-keygen</code>. If it warns that <code>local/misc_files/ssh_host_rsa_key</code> is missing, it could not find <code>ssh-keygen</code>; the VM's ssh server will then not start. This happened with the Windows-hosted SDP in the test run. Create the keys yourself, then build again:</p>
+<div class="card cmd" data-copy="mkdir -p local/misc_files
+ssh-keygen -q -t rsa -N &#x27;&#x27; -C &#x27;&#x27; -f local/misc_files/ssh_host_rsa_key
+ssh-keygen -q -t ed25519 -N &#x27;&#x27; -C &#x27;&#x27; -f local/misc_files/ssh_host_ed25519_key"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>mkdir -p local/misc_files</span><span class="ln c"><span class="p">$ </span>ssh-keygen -q -t rsa -N &#x27;&#x27; -C &#x27;&#x27; -f local/misc_files/ssh_host_rsa_key</span><span class="ln c"><span class="p">$ </span>ssh-keygen -q -t ed25519 -N &#x27;&#x27; -C &#x27;&#x27; -f local/misc_files/ssh_host_ed25519_key</span></pre></div><p>Check that the boot image and the disk were built:</p>
+<div class="card cmd" data-copy="ls output/ifs.bin output/disk-qemu.vmdk"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>ls output/ifs.bin output/disk-qemu.vmdk</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln o">output/disk-qemu.vmdk</span><span class="ln o">output/ifs.bin</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 2&quot;.</figcaption></figure>
+</section><section class="step" id="step-3" data-title="Step 3: Boot it, and use the service the way it will be used"><div class="sh"><span class="badge">3</span><div><div class="of">Step 3 of 6</div><h2>Boot it, and use the service the way it will be used</h2></div></div>
+<div class="card cmd" data-copy="qemu-system-x86_64 -enable-kvm -cpu host,host-phys-bits-limit=39 -smp 2 -m 1G \
+    -kernel output/ifs.bin -drive file=output/disk-qemu.vmdk,if=ide \
+    -netdev bridge,br=virbr0,id=net0 \
+    -device virtio-net-pci,netdev=net0,mac=$(sed -n &quot;s/^OPT_MACADDR=&#x27;\(.*\)&#x27;$/\1/p&quot; local/options) \
+    -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+    -display none -serial mon:stdio"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>qemu-system-x86_64 -enable-kvm -cpu host,host-phys-bits-limit=39 -smp 2 -m 1G \</span><span class="ln c">    -kernel output/ifs.bin -drive file=output/disk-qemu.vmdk,if=ide \</span><span class="ln c">    -netdev bridge,br=virbr0,id=net0 \</span><span class="ln c">    -device virtio-net-pci,netdev=net0,mac=$(sed -n &quot;s/^OPT_MACADDR=&#x27;\(.*\)&#x27;$/\1/p&quot; local/options) \</span><span class="ln c">    -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \</span><span class="ln c">    -display none -serial mon:stdio</span></pre></div><p>Notes on that command:</p>
+<ul>
+<li>It uses the MAC address <code>mkqnximage</code> chose, and <code>--ip</code> gave the VM a static address. Libvirt's DHCP is not needed.</li>
+<li><code>host-phys-bits-limit=39</code> caps the physical address width QEMU reports to the guest. It is the CPU setting this codelab was tested with; no other setting was tried.</li>
+<li><code>mkqnximage --run</code> can start QEMU for you, but this codelab's test run used the command above.</li>
+</ul>
+<p>In a second terminal, once <code>ssh root@192.168.122.21 true</code> answers (wait for ssh, not for ping), check what you booted, then read the greeting:</p>
+<div class="card cmd" data-copy="ssh root@192.168.122.21 uname -a"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>ssh root@192.168.122.21 uname -a</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln o">QNX greeter 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 3&quot;.</figcaption></figure>
+<div class="card cmd" data-copy="ssh root@192.168.122.21 cat /dev/greeting"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>ssh root@192.168.122.21 cat /dev/greeting</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln h">hello from greeter, pid 217102, running as uid 70</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 3&quot;. The process ID changes from boot to boot.</figcaption></figure>
+<p>The shell's <code>cat</code> opened <code>/dev/greeting</code> and read it. Each of those calls was a QNX message to <code>greeter</code>, and <code>io_read</code> answered the reads. It runs as user 70: it gave up root after attaching its path.</p>
+<div class="checkpoint"><span class="check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="cb"><div class="cl">Checkpoint 2</div><code>QNX greeter 8.0.0</code> from <code>uname</code>, and a greeting that says <code>running as uid 70</code>.</p></div></div>
+<div class="callout warning"><div class="cl">Warning</div><strong>Take care in develop mode.</strong> Everything done now is written into the policy and allowed later. Do only what the system should be able to do. Do not, for example, stop <code>greeter</code> as root, or the policy will allow that too. A broad command such as <code>kill -1</code> is granted whatever abilities it asks for, so on a develop image it reaches every process. We learned that the hard way.</p></div>
+</section><section class="step" id="step-4" data-title="Step 4: Save what was recorded"><div class="sh"><span class="badge">4</span><div><div class="of">Step 4 of 6</div><h2>Save what was recorded</h2></div></div>
+<p>Save the recording, then print the rules for <code>greeter_t</code>:</p>
+<div class="card cmd" data-copy="ssh root@192.168.122.21 cat /dev/secpolgenerate/policy &gt; ../greeter.secpol
+sed -n &#x27;/^allow_attach greeter_t/,/^};/p; /^allow greeter_t self:ability/,/^};/p&#x27; ../greeter.secpol"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>ssh root@192.168.122.21 cat /dev/secpolgenerate/policy &gt; ../greeter.secpol</span><span class="ln c"><span class="p">$ </span>sed -n &#x27;/^allow_attach greeter_t/,/^};/p; /^allow greeter_t self:ability/,/^};/p&#x27; ../greeter.secpol</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln o">allow_attach greeter_t {</span><span class="ln o">    /dev/greeting</span><span class="ln o">};</span><span class="ln o">allow greeter_t self:ability {</span><span class="ln o">    setuid:70</span><span class="ln o">    setgid:70</span><span class="ln o">    pathspace</span><span class="ln o">    prot_exec</span><span class="ln o">    map_fixed</span><span class="ln o">    public_channel</span><span class="ln o">};</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 4&quot;. The whole file had 483 lines in our run: it covers every type that ran, the whole system.</figcaption></figure>
+<p>Read the rules as the least privilege the program actually used:</p>
+<ul>
+<li>It may attach <code>/dev/greeting</code> and no other path.</li>
+<li><code>setuid:70</code> and <code>setgid:70</code> are <em>subranges</em>: it may become user and group 70, but no other.</li>
+<li><code>pathspace</code> and <code>public_channel</code> let it attach a path and receive messages on it.</li>
+<li><code>prot_exec</code> and <code>map_fixed</code> were used while the program started, when its code and shared libraries are mapped into memory.</li>
+</ul>
+<p>Nothing else is allowed: not the network, not physical memory, not spawning. A policy you ship should be reviewed rule by rule like this.</p>
+<div class="checkpoint"><span class="check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="cb"><div class="cl">Checkpoint 3</div><p>Two rules for <code>greeter_t</code>: one path, and six abilities. If you see more, <code>greeter_t</code> did more while the policy was recorded than this codelab does; review each extra rule before you enforce it.</p></div></div>
+<p>Stop QEMU (Ctrl+A, then X, in its terminal).</p>
+</section><section class="step" id="step-5" data-title="Step 5: An image that enforces the policy"><div class="sh"><span class="badge">5</span><div><div class="of">Step 5 of 6</div><h2>An image that enforces the policy</h2></div></div>
+<p>Same command as step 2, with <code>--secpol=secure</code> and the recorded policy:</p>
+<div class="card cmd" data-copy="mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 \
+    --ssh-ident=$HOME/.ssh/id_ed25519.pub --slm=yes \
+    --secpol=secure --policy=../greeter.secpol --extra-dirs=../image
+ls output/ifs.bin output/disk-qemu.vmdk"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 \</span><span class="ln c">    --ssh-ident=$HOME/.ssh/id_ed25519.pub --slm=yes \</span><span class="ln c">    --secpol=secure --policy=../greeter.secpol --extra-dirs=../image</span><span class="ln c"><span class="p">$ </span>ls output/ifs.bin output/disk-qemu.vmdk</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln o">output/disk-qemu.vmdk</span><span class="ln o">output/ifs.bin</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 5&quot;.</figcaption></figure>
+<p><code>mkqnximage</code> compiles the policy into the image, and the system loads it at boot.</p>
+</section><section class="step" id="step-6" data-title="Step 6: Boot it, and try to break the rules"><div class="sh"><span class="badge">6</span><div><div class="of">Step 6 of 6</div><h2>Boot it, and try to break the rules</h2></div></div>
+<p>Boot with the step 3 command, then read the greeting, try to stop <code>greeter</code> as root, and read the greeting again:</p>
+<div class="card cmd" data-copy="ssh root@192.168.122.21 cat /dev/greeting
+ssh root@192.168.122.21 &#x27;id; kill -s TERM &lt;the pid from the greeting&gt;&#x27;
+ssh root@192.168.122.21 cat /dev/greeting"><div class="bar"><span class="lbl">Run</span><button class="copy" type="button" aria-label="Copy the commands"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln c"><span class="p">$ </span>ssh root@192.168.122.21 cat /dev/greeting</span><span class="ln c"><span class="p">$ </span>ssh root@192.168.122.21 &#x27;id; kill -s TERM &lt;the pid from the greeting&gt;&#x27;</span><span class="ln c"><span class="p">$ </span>ssh root@192.168.122.21 cat /dev/greeting</span></pre></div><figure class="card out"><div class="bar"><span class="lbl">Expected output</span><span class="src">results/codelab.log</span></div><pre><span class="ln o">$ cat /dev/greeting</span><span class="ln h">hello from greeter, pid 106509, running as uid 70</span><span class="ln o">$ id; kill -s TERM 106509</span><span class="ln o">uid=0(root) gid=0(root) groups=0(root)</span><span class="ln h">sh: kill: 106509: Operation not permitted</span><span class="ln o">exit status 1</span><span class="ln o">$ cat /dev/greeting</span><span class="ln h">hello from greeter, pid 106509, running as uid 70</span></pre><figcaption>From <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, &quot;Step 6&quot;. The log marks each command with <code>$</code>, and <code>exit status 1</code> is the check script noting that the ssh command failed. The process ID changes from boot to boot.</figcaption></figure>
+<p>The service still works for the uses that were recorded. But root, whose shell runs under a type that was never seen signalling <code>greeter_t</code>, may not signal it. The service is still running with the same process ID. Ordinary UNIX permissions would have let root do this; the policy speaks about types, not user IDs.</p>
+<div class="checkpoint"><span class="check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="cb"><div class="cl">Checkpoint 4</div><code>uid=0(root)</code>, then <code>Operation not permitted</code>, and the same process ID answering before and after.</p></div></div>
+</section><section class="sec" id="troubleshooting" data-title="Troubleshooting"><div class="eyebrow"><span class="dot"></span>After the steps</div><h2>Troubleshooting</h2>
+<div class="tbl-wrap"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause and fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mkqnximage</code> warns that <code>local/misc_files/ssh_host_rsa_key</code> is missing</td>
+<td>It could not find <code>ssh-keygen</code> (this happened with the Windows-hosted SDP). Create both host keys yourself (step 2), then build again.</td>
+</tr>
+<tr>
+<td>ssh never answers</td>
+<td>The VM's host keys are missing (step 2), or the VM is still booting. Wait for ssh, not for ping.</td>
+</tr>
+<tr>
+<td>DHCP never answers under WSL</td>
+<td>WSL stops the distribution, and with it libvirt's DHCP server, a minute after the last <code>wsl.exe</code> session ends. Use a static address (<code>--ip</code>), and keep QEMU in the foreground of an open session.</td>
+</tr>
+<tr>
+<td>The enforcing image allows something it should not</td>
+<td>Everything done on the develop image was recorded and is now allowed. Rebuild the develop image (step 2), do only what the system should do, and record again.</td>
+</tr>
+<tr>
+<td>On the develop image, one command reached every process</td>
+<td>The policy generator grants abilities on demand so it can record them. A broad command such as <code>kill -1</code> then reaches every process on the system; signal one named process instead.</td>
+</tr>
+<tr>
+<td><code>greeter: resmgr_attach /dev/greeting</code> fails</td>
+<td>Attaching a path needs the <code>pathspace</code> ability, which root has. SLM must start <code>greeter</code> as root; <code>greeter</code> drops root itself, after the attach (step 1).</td>
+</tr>
+<tr>
+<td>Root can still stop <code>greeter</code> on the second image</td>
+<td>Check that it was built with <code>--secpol=secure --policy=../greeter.secpol</code> (step 5), and that <code>slm.greeter</code> gives the process its type with <code>SLMTYPE_P(greeter_t)</code>.</td>
+</tr>
+</tbody>
+</table></div>
+</section><section class="sec" id="what-you-built-and-where-to-go-next" data-title="What you built, and where to go next"><div class="eyebrow"><span class="dot"></span>After the steps</div><h2>What you built, and where to go next</h2>
+<ul>
+<li>A resource manager that attaches its path, then drops root and locks the root domain with <code>procmgr_ability</code>.</li>
+<li>An SLM component that gives it an account and a security type of its own.</li>
+<li>A security policy recorded by <code>secpolgenerate</code> from real use, reviewed, and enforced with <code>mkqnximage --secpol=secure</code>.</li>
+</ul>
+<p><strong>Going further:</strong></p>
+<ul>
+<li>Keep one narrow ability after dropping root by allowing it with a subrange and locking it. <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/qnx/keelsond/keelsond.c" target="_blank" rel="noopener"><code>qnx/keelsond/keelsond.c</code></a> (<code>drop_root</code>) keeps the ability to become exactly one other account.</li>
+<li>See the same confinement on a real service: <code>keelsond</code> serves this repository's Rust update agent (<a href="https://github.com/TitaniumDigitalHoldings/keelson/tree/main/crates/keelson-ffi" target="_blank" rel="noopener"><code>crates/keelson-ffi</code></a>) at <code>/dev/ota</code>, its recorded policy is <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/qnx/image/keelson.secpol" target="_blank" rel="noopener"><code>qnx/image/keelson.secpol</code></a>, and <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/qnx-policy-check.log" target="_blank" rel="noopener"><code>results/qnx-policy-check.log</code></a> shows root refused there too.</li>
+<li>Read QNX's documentation on path trust, to stop root from replacing the program itself.</li>
+<li>Record the policy while your system runs its full test suite, so rarely used paths are included before you enforce.</li>
+</ul>
+<p><em>Written 2026-12-11 for the QNX Global Hackathon. Apache-2.0, like the rest of this repository.</em></p>
+</section><section class="sec appx" id="appendix-1" data-title="The full source: greeter.c"><div class="eyebrow"><span class="dot"></span>Appendix</div><h2>The full source: greeter.c</h2><details class="appx-d"><summary>Show all 150 lines</summary><div class="card code file" data-copy="/*
+ * greeter: a small QNX 8.0 resource manager, the example in docs/CODELAB.md.
+ * It attaches /dev/greeting while it is root, then becomes its own account
+ * and gives up every root ability for good. Reading /dev/greeting says who is
+ * serving it:
+ *
+ *   cat /dev/greeting
+ *
+ * Usage: greeter -u uid -g gid
+ */
+#include &lt;errno.h&gt;
+#include &lt;grp.h&gt;
+#include &lt;limits.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+/* iofunc.h first: it sets the OCB type that dispatch.h and resmgr.h use. */
+#include &lt;sys/iofunc.h&gt;
+#include &lt;sys/dispatch.h&gt;
+#include &lt;sys/procmgr.h&gt;
+
+static iofunc_attr_t greeting_attr;
+static char greeting[128];
+static size_t greeting_len;
+
+/* Every read gets the greeting, from the reader&#x27;s own offset. */
+static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
+{
+    int rc = iofunc_read_verify(ctp, msg, ocb, NULL);
+    if (rc != EOK) {
+        return rc;
+    }
+    if ((msg-&gt;i.xtype &amp; _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
+    size_t offset = ocb-&gt;offset &lt; 0 ? greeting_len : (size_t)ocb-&gt;offset;
+    size_t left = offset &lt; greeting_len ? greeting_len - offset : 0;
+    size_t wanted = (size_t)_IO_READ_GET_NBYTES(msg);
+    size_t nbytes = wanted &lt; left ? wanted : left;
+    _IO_SET_READ_NBYTES(ctp, nbytes);
+    if (nbytes == 0) {
+        return _RESMGR_NPARTS(0);
+    }
+    SETIOV(ctp-&gt;iov, greeting + offset, nbytes);
+    ocb-&gt;offset += (off_t)nbytes;
+    return _RESMGR_NPARTS(1);
+}
+
+/* Become uid:gid, then deny and lock every ability of the root domain, so
+ * that even code that later gets this process back to user 0 could use no
+ * root ability. Attaching a path needs root, so this runs after that. */
+static int drop_root(uid_t uid, gid_t gid)
+{
+    if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {
+        return -1;
+    }
+    int rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
+    if (rc != EOK) {
+        errno = rc;
+        return -1;
+    }
+    return 0;
+}
+
+static int parse_id(const char *text, long *id)
+{
+    char *end;
+    errno = 0;
+    long value = strtol(text, &amp;end, 10);
+    if (errno != 0 || end == text || *end != &#x27;\0&#x27; || value &lt;= 0 || value &gt; INT_MAX) {
+        return -1;
+    }
+    *id = value;
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    long uid = 0;
+    long gid = 0;
+    int opt;
+    while ((opt = getopt(argc, argv, &quot;u:g:&quot;)) != -1) {
+        int rc = -1;
+        if (opt == &#x27;u&#x27;) {
+            rc = parse_id(optarg, &amp;uid);
+        } else if (opt == &#x27;g&#x27;) {
+            rc = parse_id(optarg, &amp;gid);
+        }
+        if (rc == -1) {
+            uid = 0;
+            break;
+        }
+    }
+    if (uid == 0 || gid == 0) {
+        (void)fprintf(stderr, &quot;usage: greeter -u uid -g gid\n&quot;);
+        return EXIT_FAILURE;
+    }
+
+    dispatch_t *dpp = dispatch_create();
+    if (dpp == NULL) {
+        perror(&quot;greeter: dispatch_create&quot;);
+        return EXIT_FAILURE;
+    }
+    resmgr_connect_funcs_t connect_funcs;
+    resmgr_io_funcs_t io_funcs;
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &amp;connect_funcs, _RESMGR_IO_NFUNCS, &amp;io_funcs);
+    io_funcs.read = io_read;
+    iofunc_attr_init(&amp;greeting_attr, S_IFNAM | 0444, NULL, NULL);
+    resmgr_attr_t resmgr_attr;
+    memset(&amp;resmgr_attr, 0, sizeof resmgr_attr);
+    resmgr_attr.nparts_max = 1;
+    resmgr_attr.msg_max_size = 2048;
+    int id = resmgr_attach(dpp, &amp;resmgr_attr, &quot;/dev/greeting&quot;, _FTYPE_ANY, 0, &amp;connect_funcs, &amp;io_funcs,
+                           &amp;greeting_attr);
+    if (id == -1) {
+        perror(&quot;greeter: resmgr_attach /dev/greeting&quot;);
+        return EXIT_FAILURE;
+    }
+    if (drop_root((uid_t)uid, (gid_t)gid) == -1) {
+        perror(&quot;greeter: dropping root&quot;);
+        return EXIT_FAILURE;
+    }
+    int length = snprintf(greeting, sizeof greeting, &quot;hello from greeter, pid %d, running as uid %d\n&quot;,
+                          (int)getpid(), (int)getuid());
+    if (length &lt; 0 || (size_t)length &gt;= sizeof greeting) {
+        (void)fprintf(stderr, &quot;greeter: greeting too long\n&quot;);
+        return EXIT_FAILURE;
+    }
+    greeting_len = (size_t)length;
+    greeting_attr.nbytes = (off_t)greeting_len;
+
+    dispatch_context_t *ctp = dispatch_context_alloc(dpp);
+    if (ctp == NULL) {
+        perror(&quot;greeter: dispatch_context_alloc&quot;);
+        return EXIT_FAILURE;
+    }
+    for (;;) {
+        dispatch_context_t *ready = dispatch_block(ctp);
+        if (ready == NULL) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror(&quot;greeter: dispatch_block&quot;);
+            return EXIT_FAILURE;
+        }
+        ctp = ready;
+        dispatch_handler(ctp);
+    }
+}
+"><div class="bar"><span class="lbl">File</span><span class="src">docs/codelab/greeter.c</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">/*</span><span class="ln"> * greeter: a small QNX 8.0 resource manager, the example in docs/CODELAB.md.</span><span class="ln"> * It attaches /dev/greeting while it is root, then becomes its own account</span><span class="ln"> * and gives up every root ability for good. Reading /dev/greeting says who is</span><span class="ln"> * serving it:</span><span class="ln"> *</span><span class="ln"> *   cat /dev/greeting</span><span class="ln"> *</span><span class="ln"> * Usage: greeter -u uid -g gid</span><span class="ln"> */</span><span class="ln">#include &lt;errno.h&gt;</span><span class="ln">#include &lt;grp.h&gt;</span><span class="ln">#include &lt;limits.h&gt;</span><span class="ln">#include &lt;stdio.h&gt;</span><span class="ln">#include &lt;stdlib.h&gt;</span><span class="ln">#include &lt;string.h&gt;</span><span class="ln">#include &lt;unistd.h&gt;</span><span class="ln">/* iofunc.h first: it sets the OCB type that dispatch.h and resmgr.h use. */</span><span class="ln">#include &lt;sys/iofunc.h&gt;</span><span class="ln">#include &lt;sys/dispatch.h&gt;</span><span class="ln">#include &lt;sys/procmgr.h&gt;</span><span class="ln"> </span><span class="ln">static iofunc_attr_t greeting_attr;</span><span class="ln">static char greeting[128];</span><span class="ln">static size_t greeting_len;</span><span class="ln"> </span><span class="ln">/* Every read gets the greeting, from the reader&#x27;s own offset. */</span><span class="ln">static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)</span><span class="ln">{</span><span class="ln">    int rc = iofunc_read_verify(ctp, msg, ocb, NULL);</span><span class="ln">    if (rc != EOK) {</span><span class="ln">        return rc;</span><span class="ln">    }</span><span class="ln">    if ((msg-&gt;i.xtype &amp; _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {</span><span class="ln">        return ENOSYS;</span><span class="ln">    }</span><span class="ln">    size_t offset = ocb-&gt;offset &lt; 0 ? greeting_len : (size_t)ocb-&gt;offset;</span><span class="ln">    size_t left = offset &lt; greeting_len ? greeting_len - offset : 0;</span><span class="ln">    size_t wanted = (size_t)_IO_READ_GET_NBYTES(msg);</span><span class="ln">    size_t nbytes = wanted &lt; left ? wanted : left;</span><span class="ln">    _IO_SET_READ_NBYTES(ctp, nbytes);</span><span class="ln">    if (nbytes == 0) {</span><span class="ln">        return _RESMGR_NPARTS(0);</span><span class="ln">    }</span><span class="ln">    SETIOV(ctp-&gt;iov, greeting + offset, nbytes);</span><span class="ln">    ocb-&gt;offset += (off_t)nbytes;</span><span class="ln">    return _RESMGR_NPARTS(1);</span><span class="ln">}</span><span class="ln"> </span><span class="ln">/* Become uid:gid, then deny and lock every ability of the root domain, so</span><span class="ln"> * that even code that later gets this process back to user 0 could use no</span><span class="ln"> * root ability. Attaching a path needs root, so this runs after that. */</span><span class="ln">static int drop_root(uid_t uid, gid_t gid)</span><span class="ln">{</span><span class="ln">    if (setgroups(0, NULL) == -1 || setgid(gid) == -1 || setuid(uid) == -1) {</span><span class="ln">        return -1;</span><span class="ln">    }</span><span class="ln">    int rc = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);</span><span class="ln">    if (rc != EOK) {</span><span class="ln">        errno = rc;</span><span class="ln">        return -1;</span><span class="ln">    }</span><span class="ln">    return 0;</span><span class="ln">}</span><span class="ln"> </span><span class="ln">static int parse_id(const char *text, long *id)</span><span class="ln">{</span><span class="ln">    char *end;</span><span class="ln">    errno = 0;</span><span class="ln">    long value = strtol(text, &amp;end, 10);</span><span class="ln">    if (errno != 0 || end == text || *end != &#x27;\0&#x27; || value &lt;= 0 || value &gt; INT_MAX) {</span><span class="ln">        return -1;</span><span class="ln">    }</span><span class="ln">    *id = value;</span><span class="ln">    return 0;</span><span class="ln">}</span><span class="ln"> </span><span class="ln">int main(int argc, char **argv)</span><span class="ln">{</span><span class="ln">    long uid = 0;</span><span class="ln">    long gid = 0;</span><span class="ln">    int opt;</span><span class="ln">    while ((opt = getopt(argc, argv, &quot;u:g:&quot;)) != -1) {</span><span class="ln">        int rc = -1;</span><span class="ln">        if (opt == &#x27;u&#x27;) {</span><span class="ln">            rc = parse_id(optarg, &amp;uid);</span><span class="ln">        } else if (opt == &#x27;g&#x27;) {</span><span class="ln">            rc = parse_id(optarg, &amp;gid);</span><span class="ln">        }</span><span class="ln">        if (rc == -1) {</span><span class="ln">            uid = 0;</span><span class="ln">            break;</span><span class="ln">        }</span><span class="ln">    }</span><span class="ln">    if (uid == 0 || gid == 0) {</span><span class="ln">        (void)fprintf(stderr, &quot;usage: greeter -u uid -g gid\n&quot;);</span><span class="ln">        return EXIT_FAILURE;</span><span class="ln">    }</span><span class="ln"> </span><span class="ln">    dispatch_t *dpp = dispatch_create();</span><span class="ln">    if (dpp == NULL) {</span><span class="ln">        perror(&quot;greeter: dispatch_create&quot;);</span><span class="ln">        return EXIT_FAILURE;</span><span class="ln">    }</span><span class="ln">    resmgr_connect_funcs_t connect_funcs;</span><span class="ln">    resmgr_io_funcs_t io_funcs;</span><span class="ln">    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &amp;connect_funcs, _RESMGR_IO_NFUNCS, &amp;io_funcs);</span><span class="ln">    io_funcs.read = io_read;</span><span class="ln">    iofunc_attr_init(&amp;greeting_attr, S_IFNAM | 0444, NULL, NULL);</span><span class="ln">    resmgr_attr_t resmgr_attr;</span><span class="ln">    memset(&amp;resmgr_attr, 0, sizeof resmgr_attr);</span><span class="ln">    resmgr_attr.nparts_max = 1;</span><span class="ln">    resmgr_attr.msg_max_size = 2048;</span><span class="ln">    int id = resmgr_attach(dpp, &amp;resmgr_attr, &quot;/dev/greeting&quot;, _FTYPE_ANY, 0, &amp;connect_funcs, &amp;io_funcs,</span><span class="ln">                           &amp;greeting_attr);</span><span class="ln">    if (id == -1) {</span><span class="ln">        perror(&quot;greeter: resmgr_attach /dev/greeting&quot;);</span><span class="ln">        return EXIT_FAILURE;</span><span class="ln">    }</span><span class="ln">    if (drop_root((uid_t)uid, (gid_t)gid) == -1) {</span><span class="ln">        perror(&quot;greeter: dropping root&quot;);</span><span class="ln">        return EXIT_FAILURE;</span><span class="ln">    }</span><span class="ln">    int length = snprintf(greeting, sizeof greeting, &quot;hello from greeter, pid %d, running as uid %d\n&quot;,</span><span class="ln">                          (int)getpid(), (int)getuid());</span><span class="ln">    if (length &lt; 0 || (size_t)length &gt;= sizeof greeting) {</span><span class="ln">        (void)fprintf(stderr, &quot;greeter: greeting too long\n&quot;);</span><span class="ln">        return EXIT_FAILURE;</span><span class="ln">    }</span><span class="ln">    greeting_len = (size_t)length;</span><span class="ln">    greeting_attr.nbytes = (off_t)greeting_len;</span><span class="ln"> </span><span class="ln">    dispatch_context_t *ctp = dispatch_context_alloc(dpp);</span><span class="ln">    if (ctp == NULL) {</span><span class="ln">        perror(&quot;greeter: dispatch_context_alloc&quot;);</span><span class="ln">        return EXIT_FAILURE;</span><span class="ln">    }</span><span class="ln">    for (;;) {</span><span class="ln">        dispatch_context_t *ready = dispatch_block(ctp);</span><span class="ln">        if (ready == NULL) {</span><span class="ln">            if (errno == EINTR) {</span><span class="ln">                continue;</span><span class="ln">            }</span><span class="ln">            perror(&quot;greeter: dispatch_block&quot;);</span><span class="ln">            return EXIT_FAILURE;</span><span class="ln">        }</span><span class="ln">        ctp = ready;</span><span class="ln">        dispatch_handler(ctp);</span><span class="ln">    }</span><span class="ln">}</span></pre><figcaption>The whole of <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/docs/codelab/greeter.c" target="_blank" rel="noopener"><code>docs/codelab/greeter.c</code></a>, as it is in the repository.</figcaption></div></details></section><section class="sec appx" id="appendix-2" data-title="The test run: results/codelab.log"><div class="eyebrow"><span class="dot"></span>Appendix</div><h2>The test run: results/codelab.log</h2><details class="appx-d"><summary>Show all 48 lines</summary><div class="card code file" data-copy="date: 2026-12-14T20:48:18Z
+commit: 9acb3bc
+command: scripts/codelab-check.sh
+
+== Step 1: build greeter
+$ qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c
+greeter: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=c113f575b4783bed725642514633b577, with debug_info, not stripped
+
+== Step 2: build an image that records a policy
+$ ssh-keygen -q -t rsa -N &#x27;&#x27; -C &#x27;&#x27; -f local/misc_files/ssh_host_rsa_key (and ed25519)
+$ mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 --ssh-ident=... --slm=yes --secpol=develop --policy=none --extra-dirs=../image
+output/disk-qemu.vmdk
+output/ifs.bin
+
+== Step 3: boot it and read /dev/greeting
+QNX greeter 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+$ cat /dev/greeting
+hello from greeter, pid 217102, running as uid 70
+
+== Step 4: save the recorded policy
+$ cat /dev/secpolgenerate/policy &gt; ../greeter.secpol
+483 lines; the rules for greeter_t:
+allow_attach greeter_t {
+    /dev/greeting
+};
+allow greeter_t self:ability {
+    setuid:70
+    setgid:70
+    pathspace
+    prot_exec
+    map_fixed
+    public_channel
+};
+
+== Step 5: build the image that enforces it
+$ mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 --ssh-ident=... --slm=yes --secpol=secure --policy=../greeter.secpol --extra-dirs=../image
+output/disk-qemu.vmdk
+output/ifs.bin
+
+== Step 6: boot it, read /dev/greeting, and try to stop greeter as root
+$ cat /dev/greeting
+hello from greeter, pid 106509, running as uid 70
+$ id; kill -s TERM 106509
+uid=0(root) gid=0(root) groups=0(root)
+sh: kill: 106509: Operation not permitted
+exit status 1
+$ cat /dev/greeting
+hello from greeter, pid 106509, running as uid 70
+"><div class="bar"><span class="lbl">File</span><span class="src">results/codelab.log</span><button class="copy" type="button" aria-label="Copy the file"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy</button></div><pre><span class="ln">date: 2026-12-14T20:48:18Z</span><span class="ln">commit: 9acb3bc</span><span class="ln">command: scripts/codelab-check.sh</span><span class="ln"> </span><span class="ln">== Step 1: build greeter</span><span class="ln">$ qcc -Vgcc_ntox86_64 -Wall -Wextra -Werror -o greeter greeter.c</span><span class="ln">greeter: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=c113f575b4783bed725642514633b577, with debug_info, not stripped</span><span class="ln"> </span><span class="ln">== Step 2: build an image that records a policy</span><span class="ln">$ ssh-keygen -q -t rsa -N &#x27;&#x27; -C &#x27;&#x27; -f local/misc_files/ssh_host_rsa_key (and ed25519)</span><span class="ln">$ mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 --ssh-ident=... --slm=yes --secpol=develop --policy=none --extra-dirs=../image</span><span class="ln">output/disk-qemu.vmdk</span><span class="ln">output/ifs.bin</span><span class="ln"> </span><span class="ln">== Step 3: boot it and read /dev/greeting</span><span class="ln">QNX greeter 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64</span><span class="ln">$ cat /dev/greeting</span><span class="ln">hello from greeter, pid 217102, running as uid 70</span><span class="ln"> </span><span class="ln">== Step 4: save the recorded policy</span><span class="ln">$ cat /dev/secpolgenerate/policy &gt; ../greeter.secpol</span><span class="ln">483 lines; the rules for greeter_t:</span><span class="ln">allow_attach greeter_t {</span><span class="ln">    /dev/greeting</span><span class="ln">};</span><span class="ln">allow greeter_t self:ability {</span><span class="ln">    setuid:70</span><span class="ln">    setgid:70</span><span class="ln">    pathspace</span><span class="ln">    prot_exec</span><span class="ln">    map_fixed</span><span class="ln">    public_channel</span><span class="ln">};</span><span class="ln"> </span><span class="ln">== Step 5: build the image that enforces it</span><span class="ln">$ mkqnximage --type=qemu --arch=x86_64 --hostname=greeter --ip=192.168.122.21 --ssh-ident=... --slm=yes --secpol=secure --policy=../greeter.secpol --extra-dirs=../image</span><span class="ln">output/disk-qemu.vmdk</span><span class="ln">output/ifs.bin</span><span class="ln"> </span><span class="ln">== Step 6: boot it, read /dev/greeting, and try to stop greeter as root</span><span class="ln">$ cat /dev/greeting</span><span class="ln">hello from greeter, pid 106509, running as uid 70</span><span class="ln">$ id; kill -s TERM 106509</span><span class="ln">uid=0(root) gid=0(root) groups=0(root)</span><span class="ln">sh: kill: 106509: Operation not permitted</span><span class="ln">exit status 1</span><span class="ln">$ cat /dev/greeting</span><span class="ln">hello from greeter, pid 106509, running as uid 70</span></pre><figcaption>The whole of <a href="https://github.com/TitaniumDigitalHoldings/keelson/blob/main/results/codelab.log" target="_blank" rel="noopener"><code>results/codelab.log</code></a>, as it is in the repository.</figcaption></div></details></section>
+</main>
+</div>
+<div class="close">
+<div class="glow" style="background: radial-gradient(ellipse 55% 55% at 50% 0%, rgba(255,68,58,0.18), rgba(255,68,58,0) 70%);"></div>
+<div class="eyebrow"><span class="dot"></span>Keelson codelab</div>
+<div class="big">Even root may not <span class="coral">stop it</span>.</div>
+<div class="cta"><a class="btn solid" href="https://github.com/TitaniumDigitalHoldings/keelson" target="_blank" rel="noopener">Open the repository</a><a class="btn ghost" href="#top" onclick="window.scrollTo(0,0);return false;">Back to the top</a></div>
+<div class="fine">Every expected output on this page is copied from a log in the repository's results/ folder.</div>
+</div>
+<div class="foot"><span><b>Titanium Digital Holdings</b></span><span>Built on QNX OS 8.0</span></div>
+<script src="assets/codelab.js"></script>
+</body>
+</html>
